@@ -49,7 +49,7 @@
   .badge.staff{border-color:var(--muted); color:var(--muted);}
   .hbtn{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; white-space:nowrap;}
 
-  main{padding:12px; max-width:1100px; margin:0 auto;}
+  main{padding:12px; max-width:1100px; margin:0 auto; position:relative; z-index:1;}
   .card{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px;}
   .note{color:var(--muted); font-size:13px;}
   .err{background:#4a1d1d; border:1px solid var(--red); color:#ffd7d7; border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:14px;}
@@ -91,6 +91,11 @@
   .hero .paw{opacity:.16;}
   .pawpath{position:relative; height:270px; margin-top:6px;}
   .pawpath .paw{color:var(--gold); opacity:.08;}
+
+  /* 全ページ共通の足跡（背景レイヤー） */
+  #bgPaws{position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden;}
+  #bgPaws .paw{color:var(--gold); opacity:.06;}
+  .hdr-paw{width:18px; height:18px; color:var(--gold); opacity:.9; transform:rotate(20deg); flex:none;}
   .hero-cat{
     width:60px; height:60px; border-radius:50%; overflow:hidden; flex:none;
     background:#10131a; border:2px solid rgba(0,0,0,.55);
@@ -327,7 +332,7 @@
     table.roster th.sum, table.roster td.sum{border-left:2px solid #666 !important; text-align:right; white-space:nowrap;}
     table.roster td.sum{font-weight:600;}
     body{background:#fff !important; color:#000;}
-    header, .no-print, .modal-bg{display:none !important;}
+    header, .no-print, .modal-bg, #bgPaws{display:none !important;}
     main{padding:0; max-width:none;}
     .card{border:none; padding:0; background:#fff;}
     .tbl-wrap{overflow:visible; border:none;}
@@ -343,6 +348,20 @@
 </style>
 </head>
 <body>
+<div id="bgPaws" aria-hidden="true">
+  <svg class="paw" style="width:34px;height:34px;left:4%;top:6%;transform:rotate(-18deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:27px;height:27px;left:13%;top:15%;transform:rotate(12deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:30px;height:30px;right:6%;top:10%;transform:rotate(24deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:24px;height:24px;right:15%;top:21%;transform:rotate(-8deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:26px;height:26px;left:7%;top:37%;transform:rotate(30deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:34px;height:34px;right:4%;top:43%;transform:rotate(-22deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:30px;height:30px;left:3%;top:57%;transform:rotate(14deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:26px;height:26px;right:11%;top:63%;transform:rotate(36deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:24px;height:24px;left:11%;top:75%;transform:rotate(-14deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:32px;height:32px;right:5%;top:81%;transform:rotate(10deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:28px;height:28px;left:6%;top:89%;transform:rotate(26deg);"><use href="#pawPrint"/></svg>
+  <svg class="paw" style="width:22px;height:22px;right:19%;top:91%;transform:rotate(-28deg);"><use href="#pawPrint"/></svg>
+</div>
 <svg width="0" height="0" style="position:absolute;">
   <symbol id="pawPrint" viewBox="0 0 100 100">
     <ellipse cx="50" cy="66" rx="23" ry="18" fill="currentColor"/>
@@ -353,6 +372,7 @@
   </symbol>
 </svg>
 <header class="hidden" id="appHeader">
+  <svg class="hdr-paw" aria-hidden="true"><use href="#pawPrint"/></svg>
   <div class="ttl">MINAMI PRISM</div>
   <div class="who">
     <span class="nm" id="hdrName"></span>
