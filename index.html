@@ -6,6 +6,8 @@
 <title>美波営業所ポータル（公開版）</title>
 <link rel="apple-touch-icon" href="image.png">
 <link rel="icon" type="image/png" href="image.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b0e13">
 <meta name="apple-mobile-web-app-title" content="美波ポータル">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -359,6 +361,10 @@
     <div id="adminEntry" class="hidden" style="margin-top:12px;">
       <button class="tile" data-goto="members" style="width:100%;"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>メンバー管理<span class="sub">管理者の設定</span></button>
     </div>
+    <div style="margin-top:14px;">
+      <button class="cbtn" id="btnPush" style="width:100%; padding:12px; font-size:15px; font-weight:700;">投稿の通知をオンにする</button>
+      <p class="note" id="pushNote" style="margin-top:6px;">チャットや業務連絡の投稿を、このスマホに通知します。iPhoneの方は、ホーム画面に追加したアイコンから開いた状態で押してください。</p>
+    </div>
     <p class="note" style="margin-top:14px;">公開版 v1（試作）</p>
     <div class="pawpath" aria-hidden="true">
       <svg class="paw" style="width:34px;height:34px;left:12%;top:4px;transform:rotate(16deg);"><use href="#pawPrint"/></svg>
@@ -522,6 +528,7 @@
 /* ========= 設定 ========= */
 const SUPABASE_URL = "https://hsogdrmlonuxtknbwkuu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_H6ZG7ir86f_3QVaVW4wBBQ_mncFYtKg";
+const VAPID_PUBLIC_KEY = "BLbzgGVMum4iV0qASHA2NLSPT3NZ63xGJbchOEoVGfTIc5vjZidu0tB56uNgWWEmSdIy5A7qmwvEdXbn264GRek";
 const KEY_PLACEHOLDER = "ここにPublishableキーを貼る";
 
 /* ========= ユーティリティ ========= */
@@ -625,7 +632,7 @@ function show(id){
   $("appHeader").classList.toggle("hidden", id === "scrLogin" || !state.user);
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); refreshBadges(); }
+function goHome(){ renderHeader(); show("scrHome"); refreshBadges(); refreshPushUI(); }
 function renderHeader(){
   if (!state.user) return;
   $("hdrName").textContent = displayName(state.user);
@@ -1815,11 +1822,13 @@ async function sendMessage(){
       is_broadcast: $("chkBroadcast").checked, images: imgs,
     });
     if (error) throw error;
+    const wasBroadcast = $("chkBroadcast").checked;
     $("chatInput").value = "";
     chatState.pendingImages = [];
     renderImgPreview();
     $("chkBroadcast").checked = false;
     await loadRoom(chatState.room);
+    notifyOthers(body, wasBroadcast);
   } catch (err) {
     showErr("投稿に失敗しました：" + (err.message || err));
   } finally {
@@ -2289,6 +2298,7 @@ async function openRoster(){
 }
 function wireEvents(){
   $("btnSwitch").addEventListener("click", logout);
+  $("btnPush").addEventListener("click", enablePush);
   document.querySelectorAll("[data-back]").forEach((b) => b.addEventListener("click", goHome));
   document.querySelectorAll("[data-goto]").forEach((b) => {
     b.addEventListener("click", () => {
@@ -2356,8 +2366,89 @@ function wireEvents(){
   $("arrFrom").addEventListener("change", renderArrival);
   $("arrTo").addEventListener("change", renderArrival);
 }
+/* ---- Webプッシュ通知 ---- */
+function urlB64ToUint8Array(base64String){
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(base64);
+  const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+async function refreshPushUI(){
+  const btn = $("btnPush"), note = $("pushNote");
+  if (!btn) return;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)){
+    btn.disabled = true; btn.textContent = "この開き方では通知を使えません";
+    note.textContent = "iPhoneの方は、ホーム画面に追加したアイコンから開いてください。Androidの方はChromeで開いてください。";
+    return;
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub){
+      btn.textContent = "通知はオンです";
+      note.textContent = "チャットや業務連絡の投稿が、このスマホに通知されます。";
+    } else if (Notification.permission === "denied"){
+      btn.disabled = true; btn.textContent = "通知がブロックされています";
+      note.textContent = "スマホの設定で、このサイトの通知を許可してください。";
+    }
+  } catch (e) { /* 状態表示だけなので失敗しても無視 */ }
+}
+async function enablePush(){
+  const btn = $("btnPush"), note = $("pushNote");
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)){
+      note.textContent = "この開き方では通知を使えません。iPhoneの方は、ホーム画面に追加したアイコンから開いてください。";
+      return;
+    }
+    btn.disabled = true; btn.textContent = "設定中…";
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted"){
+      note.textContent = "通知が許可されませんでした。スマホの設定で通知を許可してから、もう一度押してください。";
+      btn.disabled = false; btn.textContent = "投稿の通知をオンにする";
+      return;
+    }
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub){
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
+    }
+    const j = sub.toJSON();
+    const { error } = await sb.from("push_subscriptions").upsert({
+      employee_id: state.user.id, endpoint: j.endpoint,
+      p256dh: j.keys.p256dh, auth: j.keys.auth,
+    }, { onConflict: "endpoint" });
+    if (error) throw error;
+    btn.textContent = "通知はオンです";
+    note.textContent = "設定できました。チャットや業務連絡の投稿が、このスマホに通知されます。";
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "投稿の通知をオンにする";
+    note.textContent = "設定に失敗しました：（" + (e.message || e) + "）ホーム画面のアイコンから開いて試してください。";
+  }
+}
+function notifyOthers(body, broadcast){
+  try {
+    fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        room: chatState.room, authorId: state.user.id,
+        authorName: state.user.name, body: body || "", broadcast: !!broadcast,
+      }),
+    }).catch(() => {});
+  } catch (e) { /* 通知の失敗で投稿を止めない */ }
+}
+
 async function init(){
   wireEvents();
+  if ("serviceWorker" in navigator){
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
   if (SUPABASE_KEY === KEY_PLACEHOLDER || !SUPABASE_KEY){
     $("keyWarn").classList.remove("hidden");
     $("loginLoading").textContent = "キー未設定のため、データに接続できません。";
