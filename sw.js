@@ -1,5 +1,5 @@
 self.addEventListener("push", (event) => {
-  let data = { title: "美波営業所ポータル", body: "新しい投稿があります", url: "/" };
+  let data = { title: "MINAMI PRISM", body: "新しい投稿があります", url: "/" };
   try {
     if (event.data) data = Object.assign(data, event.data.json());
   } catch (e) { /* 本文がJSONでない場合は既定文を使う */ }
