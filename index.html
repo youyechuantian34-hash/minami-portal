@@ -239,6 +239,10 @@
   .cal-cell.staged{border:2px solid #ffd94d; background:var(--yellowbg);}
   .cal-cell.removed{opacity:.55;}
   .cal-cell .dnum{font-weight:700;}
+  .cal-head.sunhol{color:var(--red);}
+  .cal-head.wknd{color:#8fb7ff;}
+  .cal-cell .dnum.sunhol{color:var(--red);}
+  .cal-cell .dnum.wknd{color:#8fb7ff;}
   .cal-cell .mark{font-size:9px; color:#ffd94d; display:block; font-weight:700;}
   .cal-cell .delmark{font-size:9px; color:var(--red); display:block; font-weight:700;}
   .cal-cell .others{
@@ -1983,8 +1987,8 @@ function renderCalendar(){
   const p1 = parseDateStr(dates[dates.length - 1]);
   $("calPeriodLabel").textContent = p0.y + "年" + p0.m + "月16日〜" + p1.m + "月" + p1.d + "日";
   let html = "";
-  ["日", "月", "火", "水", "木", "金", "土"].forEach((w) => {
-    html += '<div class="cal-head">' + w + "</div>";
+  ["日", "月", "火", "水", "木", "金", "土"].forEach((w, i) => {
+    html += '<div class="cal-head' + (i === 0 ? " sunhol" : (i === 6 ? " wknd" : "")) + '">' + w + "</div>";
   });
   const firstWd = new Date(p0.y, p0.m - 1, p0.d).getDay();
   for (let i = 0; i < firstWd; i++) html += '<div class="cal-cell empty"></div>';
@@ -1996,7 +2000,9 @@ function renderCalendar(){
     let cls = "cal-cell";
     if (staged) cls += " staged";
     if (!staged && saved) cls += " removed";
-    html += '<div class="' + cls + '" data-caldate="' + d + '"><span class="dnum">' + p.d + "</span>"
+    const cwd = new Date(p.y, p.m - 1, p.d).getDay();
+    const dCls = (cwd === 0 || HOLIDAYS.has(d)) ? "sunhol" : (cwd === 6 ? "wknd" : "");
+    html += '<div class="' + cls + '" data-caldate="' + d + '"><span class="dnum' + (dCls ? " " + dCls : "") + '">' + p.d + "</span>"
       + (staged && !saved ? '<span class="mark">未登録</span>' : "")
       + (!staged && saved ? '<span class="delmark">削除予定</span>' : "")
       + (others.length ? '<span class="others">他' + others.length + "人</span>" : "")
