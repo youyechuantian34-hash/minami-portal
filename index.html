@@ -2383,7 +2383,38 @@ function wireEvents(){
   $("btnAxisRoute").addEventListener("click", () => { state.axis = "route"; renderRoster(); });
   $("btnPrint").addEventListener("click", () => {
     if (state.axis !== "person"){ state.axis = "person"; renderRoster(); }
-    window.print();
+    const ua = navigator.userAgent || "";
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    const embeddedIos = /iPhone|iPad/.test(ua) && !/Safari/.test(ua);
+    if (standalone || embeddedIos){
+      // ホーム画面アプリ・アプリ内ブラウザでは window.print() が無反応になるため、印刷専用画面を別ウィンドウで開く
+      const w = window.open("", "_blank");
+      if (w){
+        const css = "body{font-family:sans-serif;color:#000;background:#fff;margin:8mm;}"
+          + ".print-title{font-size:14px;font-weight:700;margin:0 0 2px;}"
+          + ".print-note{font-size:9px;margin:0 0 6px;}"
+          + "table.roster{border-collapse:collapse;width:100%;font-size:8px;}"
+          + "table.roster th,table.roster td{border:1px solid #999;padding:3px 2px;text-align:center;vertical-align:middle;}"
+          + "table.roster th.name-col,table.roster td.name-col{text-align:left;white-space:nowrap;font-weight:600;}"
+          + "td.cell .rt{display:block;font-weight:700;}"
+          + "td.cell .tm{display:block;font-size:7px;color:#333;}"
+          + "td.cell .mn{display:inline-block;font-size:7px;border:1px solid #666;border-radius:3px;padding:0 2px;}"
+          + "td.kibou{font-weight:700;}"
+          + "th.day-bad{text-decoration:underline;font-weight:800;}"
+          + "th .kaburi{display:block;font-size:7px;}"
+          + "table.roster th.sum,table.roster td.sum{border-left:2px solid #666;text-align:right;white-space:nowrap;}"
+          + "table.roster td.sum{font-weight:600;}"
+          + "@page{size:A4 landscape;margin:8mm;}";
+        w.document.open();
+        w.document.write("<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>勤務表</title><style>" + css + "</style></head><body>" + $("printArea").innerHTML + "</body></html>");
+        w.document.close();
+        setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 600);
+      } else {
+        alert("印刷用の画面を開けませんでした。Safariでポータルを開き直してから印刷してください。");
+      }
+    } else {
+      window.print();
+    }
   });
   $("btnPlan").addEventListener("click", openPlanDialog);
   $("btnAuto").addEventListener("click", runAutoCreate);
