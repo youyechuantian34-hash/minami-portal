@@ -501,7 +501,7 @@
       <div class="card">
         <div class="qa-field">
           <label>キーワード検索</label>
-          <input type="text" id="qaSearch" placeholder="例：クール、着払い、信書">
+          <input type="text" id="qaSearch" placeholder="例：クール、熱中症、児童手当、相続">
         </div>
         <div id="qaSearchResults"></div>
         <div class="qa-field">
@@ -2262,9 +2262,11 @@ async function loadFaq(){
   }
   qaState.items = res.data || [];
 }
+const QA_HIDDEN_CATS = ["暮らし・生活"]; // カテゴリ・質問のプルダウンには出さず、キーワード検索と音声でのみ答えるカテゴリ
+function qaVisible(it){ return !QA_HIDDEN_CATS.includes(it.category); }
 function qaCategories(){
   const out = [];
-  qaState.items.forEach((it) => { if (!out.includes(it.category)) out.push(it.category); });
+  qaState.items.forEach((it) => { if (qaVisible(it) && !out.includes(it.category)) out.push(it.category); });
   return out;
 }
 function renderQaControls(){
@@ -2282,7 +2284,7 @@ function renderQaControls(){
 }
 function renderQaQuestions(keepId){
   const c = $("qaCatSel").value || "すべて";
-  const list = qaState.items.filter((it) => c === "すべて" || it.category === c);
+  const list = qaState.items.filter((it) => qaVisible(it) && (c === "すべて" || it.category === c));
   const qSel = $("qaQSel");
   qSel.innerHTML = "";
   list.forEach((it) => {
@@ -2313,7 +2315,7 @@ function showQaAnswer(id, speak){
 function selectQaItem(id, speak){
   const it = qaState.items.find((x) => x.id === id);
   if (!it) return;
-  $("qaCatSel").value = it.category;
+  $("qaCatSel").value = qaVisible(it) ? it.category : "すべて";
   renderQaQuestions(id);
   showQaAnswer(id, speak);
 }
