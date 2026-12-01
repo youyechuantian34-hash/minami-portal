@@ -130,9 +130,10 @@
   td.kibou{background:var(--yellowbg); color:#ffe9a8; font-weight:700;}
   td.nenkyu{color:#ffb3b3; font-weight:600;}
   td.off{color:var(--muted);}
-  th.day-bad{color:var(--red); font-weight:800;}
+  .sunhol{color:var(--red); font-weight:700;}
   th .kaburi{display:block; font-size:9px; color:var(--red); font-weight:700;}
   td.unfilled{color:var(--red); font-weight:800;}
+  td.ncell{color:var(--muted);}
   .wknd{color:#8fb7ff;}
 
   /* 集計 */
@@ -288,8 +289,8 @@
   .pv td.kibou{background:#fff !important; color:#000; font-weight:700;}
   .pv td.nenkyu{color:#000;}
   .pv td.off{color:#000;}
-  .pv th.day-bad{color:#000; text-decoration:underline;}
-  .pv th .kaburi{color:#000;}
+  .pv th.has-unfilled{color:#000; text-decoration:underline;}
+  .pv .sunhol{color:#000;}
   .pv .wknd{color:#000;}
   .pv table.roster th.sum, .pv table.roster td.sum{border-left:2px solid #666; text-align:right; white-space:nowrap;}
   .pv table.roster td.sum{font-weight:600;}
@@ -315,7 +316,7 @@
     table.roster th.name-col, table.roster td.name-col,
     table.roster thead th{background:#fff !important; position:static;}
     td.kibou{background:#fff !important; color:#000; font-weight:700;}
-    th.day-bad, td.unfilled{color:#000 !important; font-weight:700; text-decoration:underline;}
+    th.has-unfilled, td.unfilled{color:#000 !important; font-weight:700; text-decoration:underline;}
     td.cell .tm{color:#333;}
     @page{size:A4 landscape; margin:8mm;}
   }
@@ -773,8 +774,17 @@ function setupPeriodSelector(){
   }
   sel.value = state.periodStart;
 }
+const HOLIDAYS = new Set([
+  "2026-01-01","2026-01-12","2026-02-11","2026-02-23","2026-03-20","2026-04-29",
+  "2026-05-03","2026-05-04","2026-05-05","2026-05-06","2026-07-20","2026-08-11",
+  "2026-09-21","2026-09-22","2026-09-23","2026-10-12","2026-11-03","2026-11-23",
+  "2027-01-01","2027-01-11","2027-02-11","2027-02-23","2027-03-20","2027-04-29",
+  "2027-05-03","2027-05-04","2027-05-05","2027-07-19","2027-08-11","2027-09-20",
+  "2027-09-23","2027-10-11","2027-11-03","2027-11-23","2028-01-01","2028-01-10"
+]);
+function isFreeRoute(r){ return /^フリ/.test(r.name || ""); }
 function unfilledRoutes(date){
-  return state.routes.filter((r) => !assignmentAt(date, r.id));
+  return state.routes.filter((r) => !isFreeRoute(r) && !assignmentAt(date, r.id));
 }
 function renderRoster(){
   setupPeriodSelector();
@@ -794,8 +804,9 @@ function dayHeadCells(dates){
     const p = parseDateStr(d);
     const unfilled = unfilledRoutes(d).length > 0;
     const wd = new Date(p.y, p.m - 1, p.d).getDay();
-    th += '<th data-date="' + d + '" class="day-head' + (unfilled ? " day-bad" : "") + '">'
-      + '<span class="' + (wd === 0 || wd === 6 ? "wknd" : "") + '">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span>"
+    const dayCls = (wd === 0 || HOLIDAYS.has(d)) ? "sunhol" : (wd === 6 ? "wknd" : "");
+    th += '<th data-date="' + d + '" class="day-head' + (unfilled ? " has-unfilled" : "") + '">'
+      + '<span class="' + dayCls + '">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span>"
       + "</th>";
   });
   return th;
@@ -836,6 +847,8 @@ function renderRouteAxis(){
       if (asg){
         const e = empById(asg.employee_id);
         html += '<td class="cell" data-emp="' + asg.employee_id + '" data-date="' + d + '">' + esc(e ? e.name : "?") + "</td>";
+      } else if (isFreeRoute(r)) {
+        html += '<td class="ncell">―</td>';
       } else {
         html += '<td class="unfilled">未配置</td>';
       }
@@ -1445,6 +1458,7 @@ function openCheck(){
   dates.forEach((d) => {
     const p = parseDateStr(d);
     state.routes.forEach((r) => {
+      if (isFreeRoute(r)) return;
       const asg = assignmentAt(d, r.id);
       const label = p.m + "/" + p.d + "（" + weekdayJa(d) + "） " + r.name;
       if (!asg){
@@ -2438,8 +2452,7 @@ function wireEvents(){
           + "td.cell .tm{display:block;font-size:7px;color:#333;}"
           + "td.cell .mn{display:inline-block;font-size:7px;border:1px solid #666;border-radius:3px;padding:0 2px;}"
           + "td.kibou{font-weight:700;}"
-          + "th.day-bad{text-decoration:underline;font-weight:800;}"
-          + "th .kaburi{display:block;font-size:7px;}"
+          + "th.has-unfilled{text-decoration:underline;font-weight:800;}"
           + "table.roster th.sum,table.roster td.sum{border-left:2px solid #666;text-align:right;white-space:nowrap;}"
           + "table.roster td.sum{font-weight:600;}"
           + ".closebtn{font-size:14px;padding:10px 16px;margin-bottom:12px;background:#111;color:#fff;border:none;border-radius:8px;}"
