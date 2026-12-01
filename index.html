@@ -274,8 +274,17 @@
     border-radius:8px; padding:10px; font-size:16px;
   }
 
+  /* 印刷専用エリア（画面では非表示） */
+  #printArea{display:none;}
   /* 印刷 */
   @media print{
+    #scrRoster.has-print #rosterArea, #scrRoster.has-print #summaryArea{display:none !important;}
+    #printArea{display:block !important;}
+    #printArea .print-title{font-size:14px; font-weight:700; margin:0 0 2px; color:#000;}
+    #printArea .print-note{font-size:9px; margin:0 0 6px; color:#000;}
+    #printArea table.roster{font-size:8px;}
+    table.roster th.sum, table.roster td.sum{border-left:2px solid #666 !important; text-align:right; white-space:nowrap;}
+    table.roster td.sum{font-weight:600;}
     body{background:#fff !important; color:#000;}
     header, .no-print, .modal-bg{display:none !important;}
     main{padding:0; max-width:none;}
@@ -517,6 +526,7 @@
     </div>
     <div id="rosterArea"></div>
     <div id="summaryArea"></div>
+    <div id="printArea"></div>
   </section>
 </main>
 
@@ -739,6 +749,7 @@ function renderRoster(){
     : "閲覧のみ（編集は管理者だけです）";
   if (state.axis === "person") renderPersonAxis(); else renderRouteAxis();
   renderSummary();
+  renderPrintArea();
 }
 function dayHeadCells(dates){
   let th = "";
@@ -868,6 +879,61 @@ function renderSummary(){
   });
   html += "</tbody></table></div></div>";
   area.innerHTML = html;
+}
+/* 印刷用：紙の表と同じく、勤務表の右端に単月・累計の集計を付けた1枚の表 */
+function renderPrintArea(){
+  const area = $("printArea");
+  const sec = $("scrRoster");
+  if (state.axis !== "person"){ area.innerHTML = ""; sec.classList.remove("has-print"); return; }
+  const ps = state.periodStart;
+  const dates = periodDates(ps);
+  const plan = state.plans[ps];
+  const periodsWithData = [...new Set(state.allAssignments.map((a) => a.period_start))]
+    .filter((p) => p <= ps).sort();
+  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  const p0 = parseDateStr(dates[0]), p1 = parseDateStr(dates[dates.length - 1]);
+  let html = '<div class="print-title">勤務表（' + p0.y + "年" + p0.m + "月" + p0.d + "日〜" + p1.m + "月" + p1.d + "日）</div>"
+    + '<p class="print-note">単月の計画労働時間：' + (plan != null ? fmtHM(plan) : "未設定") + "　／　労働時間＝退勤 − 8:00 − 休憩1時間</p>"
+    + '<table class="roster"><thead><tr><th class="name-col">名前</th>' + dayHeadCells(dates)
+    + "<th class='sum'>単月 時間</th><th class='sum'>単月 時間差</th><th class='sum'>出勤</th><th class='sum'>公休</th><th class='sum'>希望休</th><th class='sum'>年休</th>"
+    + "<th class='sum'>累計 時間差</th><th class='sum'>累計 公休</th><th class='sum'>累計 年休</th></tr></thead><tbody>";
+  ordered.forEach((e) => {
+    html += '<tr><td class="name-col">' + esc(displayName(e)) + "</td>";
+    dates.forEach((d) => {
+      const off = offAt(e.id, d);
+      const asg = assignmentOf(e.id, d);
+      let cls = "cell", inner = "";
+      if (off && off.kind === "kibou"){ cls += " kibou"; inner = "◎"; }
+      else if (off && off.kind === "nenkyu"){ cls += " nenkyu"; inner = "年休"; }
+      else if (asg){
+        const r = routeById(asg.route_id);
+        const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
+        inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">' + esc(et) + "</span>"
+          + (asg.end_time_manual ? '<span class="mn">手動</span>' : "");
+      } else { cls += " off"; inner = "○"; }
+      html += '<td class="' + cls + '">' + inner + "</td>";
+    });
+    if (e.is_support){
+      html += "<td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td>";
+    } else {
+      const s = periodStats(e.id, ps);
+      let cumDiff = 0, cumDiffAny = false, cumKoukyu = 0, cumNenkyu = 0;
+      periodsWithData.forEach((p) => {
+        const st = periodStats(e.id, p);
+        if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
+        cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
+      });
+      html += "<td class='sum'>" + fmtHM(s.work) + "</td>"
+        + "<td class='sum'>" + (s.diff != null ? fmtDiff(s.diff) : "—") + "</td>"
+        + "<td class='sum'>" + s.shukkin + "</td><td class='sum'>" + s.koukyu + "</td><td class='sum'>" + s.kibou + "</td><td class='sum'>" + s.nenkyu + "</td>"
+        + "<td class='sum'>" + (cumDiffAny ? fmtDiff(cumDiff) : "—") + "</td>"
+        + "<td class='sum'>" + cumKoukyu + "</td><td class='sum'>" + cumNenkyu + "</td>";
+    }
+    html += "</tr>";
+  });
+  html += "</tbody></table>";
+  area.innerHTML = html;
+  sec.classList.add("has-print");
 }
 
 /* ========= モーダル共通 ========= */
