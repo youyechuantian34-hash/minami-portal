@@ -96,6 +96,10 @@
   .member-row{display:flex; align-items:center; gap:10px; padding:10px 4px; border-bottom:1px solid var(--line);}
   .member-row:last-child{border-bottom:none;}
   .member-row .nm{font-weight:600;}
+  .qual-row{display:flex; flex-wrap:wrap; gap:6px; padding:2px 4px 10px; border-bottom:1px solid var(--line);}
+  .qual-chip{font-size:12px; padding:5px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); cursor:pointer; user-select:none;}
+  .qual-chip input{display:none;}
+  .qual-chip.on{background:var(--gold); border-color:var(--gold); color:#111; font-weight:700;}
   .switch{margin-left:auto; position:relative; width:52px; height:30px; flex:none;}
   .switch input{opacity:0; width:0; height:0;}
   .slider{position:absolute; inset:0; background:#39415a; border-radius:999px; transition:.2s;}
@@ -639,7 +643,7 @@ function showErr(msg){
 let sb = null;
 const state = {
   user: null,
-  employees: [], routes: [], empRoutes: [], plans: {},
+  employees: [], routes: [], empRoutes: [], plans: {}, qualMap: {},
   allAssignments: [], allOffs: [],
   periodStart: periodStartOf(dateToStr(new Date())),
   axis: "person",
@@ -663,6 +667,13 @@ async function loadBase(){
   if (er.error) throw er.error;
   if (pl.error) throw pl.error;
   state.employees = emp.data; state.routes = rt.data; state.empRoutes = er.data;
+  state.qualMap = {};
+  try {
+    const q = await sb.from("employee_qualifications").select("*");
+    if (!q.error) (q.data || []).forEach((r) => {
+      (state.qualMap[r.employee_id] = state.qualMap[r.employee_id] || new Set()).add(r.qual);
+    });
+  } catch (e) { /* 資格テーブル未作成の間は資格なしとして扱う */ }
   state.plans = {};
   pl.data.forEach((p) => { state.plans[p.period_start] = p.planned_minutes; });
 }
@@ -743,7 +754,41 @@ function renderMembers(){
     inp.addEventListener("change", () => toggleAdmin(e, inp));
     row.appendChild(nm); row.appendChild(bd); row.appendChild(sw);
     list.appendChild(row);
+    const qr = document.createElement("div");
+    qr.className = "qual-row";
+    QUAL_DEFS.forEach((q) => {
+      const lab = document.createElement("label");
+      lab.className = "qual-chip" + (hasQual(e.id, q.key) ? " on" : "");
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = hasQual(e.id, q.key);
+      cb.setAttribute("aria-label", e.name + " の資格 " + q.label);
+      cb.addEventListener("change", () => toggleQual(e, q, cb, lab));
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(q.label));
+      qr.appendChild(lab);
+    });
+    list.appendChild(qr);
   });
+}
+async function toggleQual(e, q, cb, lab){
+  try {
+    if (cb.checked){
+      const { error } = await sb.from("employee_qualifications")
+        .insert({ employee_id: e.id, qual: q.key });
+      if (error) throw error;
+      (state.qualMap[e.id] = state.qualMap[e.id] || new Set()).add(q.key);
+    } else {
+      const { error } = await sb.from("employee_qualifications")
+        .delete().eq("employee_id", e.id).eq("qual", q.key);
+      if (error) throw error;
+      if (state.qualMap[e.id]) state.qualMap[e.id].delete(q.key);
+    }
+    lab.classList.toggle("on", cb.checked);
+    $("memberMsg").textContent = e.name + " さんの資格「" + q.label + "」を" + (cb.checked ? "付けました。" : "外しました。");
+  } catch (err) {
+    cb.checked = !cb.checked;
+    showErr("資格の更新に失敗しました：" + (err.message || err));
+  }
 }
 async function toggleAdmin(e, inp){
   const turningOff = !inp.checked;
@@ -789,6 +834,18 @@ const HOLIDAYS = new Set([
   "2027-09-23","2027-10-11","2027-11-03","2027-11-23","2028-01-01","2028-01-10"
 ]);
 function isFreeRoute(r){ return /^フリ/.test(r.name || ""); }
+const QUAL_DEFS = [
+  { key: "lift", label: "リフト" },
+  { key: "unkan", label: "運行管理者" },
+  { key: "unkan_holder", label: "運行管理保持者" },
+  { key: "seibi", label: "整備管理者" },
+  { key: "seibi_holder", label: "整備管理保持者" },
+];
+const LIFT_TARGET_ROUTES = [2, 3, 4, 5, 6]; // 相生・日和佐・牟岐西・牟岐東・由岐
+function hasQual(empId, key){ const s = state.qualMap && state.qualMap[empId]; return !!s && s.has(key); }
+function isLiftHolder(empId){ return hasQual(empId, "lift"); }
+function inUnkanPool(empId){ return hasQual(empId, "unkan") || hasQual(empId, "unkan_holder"); }
+function inSeibiPool(empId){ return hasQual(empId, "seibi") || hasQual(empId, "seibi_holder"); }
 function unfilledRoutes(date){
   return state.routes.filter((r) => !isFreeRoute(r) && !assignmentAt(date, r.id));
 }
@@ -1410,14 +1467,23 @@ async function runAutoCreate(){
     const rows = [];
     dates.forEach((d) => {
       const usedToday = new Set();
+      let liftCovered = false;
       state.routes.forEach((r) => {
         const cands = regulars.filter((e) =>
           canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id));
         if (!cands.length) return; // 埋まらない路線は未配置のまま
-        cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
+        const liftTarget = LIFT_TARGET_ROUTES.indexOf(r.id) >= 0;
+        cands.sort((a, b) => {
+          if (liftTarget && !liftCovered){
+            const la = isLiftHolder(a.id) ? 0 : 1, lb = isLiftHolder(b.id) ? 0 : 1;
+            if (la !== lb) return la - lb;
+          }
+          return (counts[a.id] - counts[b.id]) || (a.id - b.id);
+        });
         const pick = cands[0];
         usedToday.add(pick.id);
         counts[pick.id]++;
+        if (liftTarget && isLiftHolder(pick.id)) liftCovered = true;
         rows.push({
           period_start: ps, date: d, route_id: r.id, employee_id: pick.id,
           end_time: shortTime(r.end_max), end_time_manual: false,
@@ -1482,6 +1548,22 @@ function openCheck(){
         }
       }
     });
+    const dayLabel = p.m + "/" + p.d + "（" + weekdayJa(d) + "）";
+    const onDuty = new Set();
+    state.allAssignments.forEach((a) => { if (a.date === d) onDuty.add(a.employee_id); });
+    const liftOk = LIFT_TARGET_ROUTES.some((rid) => {
+      const a = assignmentAt(d, rid);
+      return a && isLiftHolder(a.employee_id);
+    });
+    if (!liftOk){
+      issues.push({ date: d, routeId: null, label: dayLabel + " リフト", text: "対象コース（相生・日和佐・牟岐西・牟岐東・由岐）にリフト保持者が配置されていません", sug: null, sugName: null, note: "リフト保持者（中田・吉岡・舛田・大野）を対象コースのどれかに入れてください" });
+    }
+    if (![...onDuty].some((id) => inUnkanPool(id))){
+      issues.push({ date: d, routeId: null, label: dayLabel + " 運行管理", text: "運行管理者が不在です", sug: null, sugName: null, note: "内勤者や上長を当てる日です" });
+    }
+    if (![...onDuty].some((id) => inSeibiPool(id))){
+      issues.push({ date: d, routeId: null, label: dayLabel + " 整備管理", text: "整備管理者が不在です", sug: null, sugName: null, note: "内勤者や上長を当てる日です" });
+    }
   });
   let html = "<h3>チェック結果</h3>";
   if (!issues.length){
@@ -1493,7 +1575,7 @@ function openCheck(){
         + (it.sugName
           ? '<div class="sg">提案：' + esc(it.sugName) + ' さんなら入れます</div>'
             + '<button class="mini" style="margin:6px 0 0;" data-fix="' + i + '">' + esc(it.sugName) + " さんを割り当てる</button>"
-          : '<div class="sg">提案：その日に空いていて担当できる正社員がいません</div>')
+          : '<div class="sg">' + esc(it.note || "提案：その日に空いていて担当できる正社員がいません") + "</div>")
         + "</div>";
     });
   }
