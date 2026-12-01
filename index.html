@@ -832,16 +832,18 @@ const QUOTES = [
   ["元気があれば、何でもできる", "アントニオ猪木", "猪木さんの決め台詞。体も心も元気なら、たいていのことは乗り越えられるってことだよ"],
   ["私を殺さないものは、私をより強くする", "ニーチェ", "つらい経験も、乗り越えれば自分の力になる。苦労は人を強くするってことだよ"],
   ["事は成し遂げるまで、常に不可能に見える", "マンデラ", "何事も、できるまでは『無理そう』に見えるもの。でもやり遂げた人はみんな、その『無理そう』を越えてきたんだ"],
-  ["平和は微笑みから始まります", "マザー・テレサ", "大きな平和も、まずは目の前の人への笑顔から。身近な優しさが広がっていくってことだよ"]
+  ["平和は微笑みから始まります", "マザー・テレサ", "大きな平和も、まずは目の前の人への笑顔から。身近な優しさが広がっていくってことだよ"],
+  ["ガードレールは生き物です。ガードレールが寄ってきました。", "西谷匡平", null],
+  ["あざすー。", "西谷匡平", null]
 ];
 let lastQuote = -1;
 let quoteMode = "quote";
 function renderQuote(){
   if (lastQuote < 0) return;
   const q = QUOTES[lastQuote];
-  document.getElementById("quoteText").textContent = quoteMode === "quote" ? "「" + q[0] + "」" : q[2];
+  document.getElementById("quoteText").textContent = quoteMode === "quote" ? "「" + q[0] + "」" : (q[2] || "「" + q[0] + "」");
   document.getElementById("quoteAuthor").textContent = "― " + q[1];
-  document.getElementById("quoteHint").textContent = quoteMode === "quote" ? "タップで意味を表示" : "タップで名言に戻る";
+  document.getElementById("quoteHint").textContent = !q[2] ? "" : (quoteMode === "quote" ? "タップで意味を表示" : "タップで名言に戻る");
 }
 function rotateQuote(){
   const b = document.getElementById("quoteBubble");
@@ -855,6 +857,7 @@ function rotateQuote(){
 }
 function toggleQuoteMeaning(){
   if (lastQuote < 0) return;
+  if (!QUOTES[lastQuote][2]) return;
   quoteMode = quoteMode === "quote" ? "meaning" : "quote";
   renderQuote();
   const b = document.getElementById("quoteBubble");
