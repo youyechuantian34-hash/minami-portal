@@ -248,6 +248,8 @@
   .cal-head.wknd{color:#8fb7ff;}
   .cal-cell .dnum.sunhol{color:var(--red);}
   .cal-cell .dnum.wknd{color:#8fb7ff;}
+  .cal-cell.inperiod{background:rgba(255,210,31,.14);}
+  .cal-cell.pstart{border:2px solid var(--gold);}
   .cal-cell .mark{font-size:9px; color:#ffd94d; display:block; font-weight:700;}
   .cal-cell .delmark{font-size:9px; color:var(--red); display:block; font-weight:700;}
   .cal-cell .others{
@@ -544,8 +546,17 @@
     <button class="back-btn" data-back>← ホームへ戻る</button>
     <div class="controls no-print">
       <button class="cbtn" id="btnPrevPeriod">← 前の期間</button>
-      <select id="periodSel"></select>
+      <button class="cbtn" id="btnPeriodCal">期間を選ぶ</button>
       <button class="cbtn" id="btnNextPeriod">次の期間 →</button>
+    </div>
+    <div class="card no-print hidden" id="periodCalPanel" style="margin-bottom:10px;">
+      <div class="controls">
+        <button class="cbtn" id="btnPCalPrev">← 前の月</button>
+        <span id="pcalLabel" style="font-weight:700;"></span>
+        <button class="cbtn" id="btnPCalNext">次の月 →</button>
+      </div>
+      <p class="note">日付をタップすると、その日を含む期間（16日〜翌月15日）の勤務表に切り替わります。色が付いているのが今表示中の期間です。</p>
+      <div id="periodCalGrid" class="cal-grid"></div>
     </div>
     <div class="controls no-print">
       <button class="cbtn" id="btnAxisPerson">個人軸</button>
@@ -812,18 +823,46 @@ async function toggleAdmin(e, inp){
 }
 
 /* ========= 勤務表 ========= */
+let pcalMonth = null; // 期間カレンダーで表示中の月 "YYYY-MM"
 function setupPeriodSelector(){
-  const sel = $("periodSel");
-  sel.innerHTML = "";
-  for (let i = -6; i <= 6; i++){
-    const ps = addMonths(state.basePeriod, i);
-    const p = parseDateStr(ps);
-    const opt = document.createElement("option");
-    opt.value = ps;
-    opt.textContent = p.y + "年" + p.m + "月16日〜" + "（" + ps + "開始）";
-    sel.appendChild(opt);
+  const p0 = parseDateStr(state.periodStart);
+  const dates = periodDates(state.periodStart);
+  const p1 = parseDateStr(dates[dates.length - 1]);
+  $("btnPeriodCal").textContent = p0.y + "年" + p0.m + "月16日〜" + p1.m + "月" + p1.d + "日 ▾";
+  if (!$("periodCalPanel").classList.contains("hidden")) renderPeriodCal();
+}
+function renderPeriodCal(){
+  if (!pcalMonth){ const p = parseDateStr(state.periodStart); pcalMonth = p.y + "-" + pad2(p.m); }
+  const parts = pcalMonth.split("-").map(Number);
+  const yy = parts[0], mm = parts[1];
+  $("pcalLabel").textContent = yy + "年" + mm + "月";
+  const dates = periodDates(state.periodStart);
+  const inFrom = dates[0], inTo = dates[dates.length - 1];
+  let html = "";
+  ["日", "月", "火", "水", "木", "金", "土"].forEach((w, i) => {
+    html += '<div class="cal-head' + (i === 0 ? " sunhol" : (i === 6 ? " wknd" : "")) + '">' + w + "</div>";
+  });
+  const firstWd = new Date(yy, mm - 1, 1).getDay();
+  for (let i = 0; i < firstWd; i++) html += '<div class="cal-cell empty"></div>';
+  const dim = new Date(yy, mm, 0).getDate();
+  for (let dnum = 1; dnum <= dim; dnum++){
+    const ds = yy + "-" + pad2(mm) + "-" + pad2(dnum);
+    const wd = new Date(yy, mm - 1, dnum).getDay();
+    const dCls = (wd === 0 || HOLIDAYS.has(ds)) ? "sunhol" : (wd === 6 ? "wknd" : "");
+    let cls = "cal-cell";
+    if (ds >= inFrom && ds <= inTo) cls += " inperiod";
+    if (ds === inFrom) cls += " pstart";
+    html += '<div class="' + cls + '" data-pcaldate="' + ds + '"><span class="dnum' + (dCls ? " " + dCls : "") + '">' + dnum + "</span></div>";
   }
-  sel.value = state.periodStart;
+  const grid = $("periodCalGrid");
+  grid.innerHTML = html;
+  grid.querySelectorAll("[data-pcaldate]").forEach((c) => {
+    c.addEventListener("click", () => {
+      state.periodStart = periodStartOf(c.dataset.pcaldate);
+      $("periodCalPanel").classList.add("hidden");
+      renderRoster();
+    });
+  });
 }
 const HOLIDAYS = new Set([
   "2026-01-01","2026-01-12","2026-02-11","2026-02-23","2026-03-20","2026-04-29",
@@ -2539,7 +2578,18 @@ function wireEvents(){
   });
   $("btnPrevPeriod").addEventListener("click", () => { state.periodStart = addMonths(state.periodStart, -1); renderRoster(); });
   $("btnNextPeriod").addEventListener("click", () => { state.periodStart = addMonths(state.periodStart, 1); renderRoster(); });
-  $("periodSel").addEventListener("change", (ev) => { state.periodStart = ev.target.value; renderRoster(); });
+  $("btnPeriodCal").addEventListener("click", () => {
+    const panel = $("periodCalPanel");
+    const willShow = panel.classList.contains("hidden");
+    panel.classList.toggle("hidden", !willShow);
+    if (willShow){
+      const p = parseDateStr(state.periodStart);
+      pcalMonth = p.y + "-" + pad2(p.m);
+      renderPeriodCal();
+    }
+  });
+  $("btnPCalPrev").addEventListener("click", () => { pcalMonth = addMonths(pcalMonth + "-01", -1).slice(0, 7); renderPeriodCal(); });
+  $("btnPCalNext").addEventListener("click", () => { pcalMonth = addMonths(pcalMonth + "-01", 1).slice(0, 7); renderPeriodCal(); });
   $("btnAxisPerson").addEventListener("click", () => { state.axis = "person"; renderRoster(); });
   $("btnAxisRoute").addEventListener("click", () => { state.axis = "route"; renderRoster(); });
   $("btnPrint").addEventListener("click", () => {
