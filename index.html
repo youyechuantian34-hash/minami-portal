@@ -274,12 +274,32 @@
     border-radius:8px; padding:10px; font-size:16px;
   }
 
+  /* 印刷プレビュー画面（白背景で表だけ表示） */
+  .pv{background:#fff; color:#000; border-radius:12px; padding:10px; overflow-x:auto;}
+  .pv .print-title{font-size:15px; font-weight:700; margin:0 0 2px; color:#000;}
+  .pv .print-note{font-size:10px; margin:0 0 6px; color:#000;}
+  .pv table.roster{font-size:9px; width:100%;}
+  .pv table.roster th, .pv table.roster td{border:1px solid #999; color:#000; background:#fff !important; padding:3px 2px; min-width:0;}
+  .pv table.roster thead th{position:static; background:#fff !important;}
+  .pv table.roster th.name-col, .pv table.roster td.name-col{position:static; background:#fff !important; min-width:56px; max-width:none; font-size:10px;}
+  .pv td.cell .rt{font-size:9px; color:#000;}
+  .pv td.cell .tm{color:#333; font-size:7px;}
+  .pv td.cell .mn{color:#000; border-color:#666;}
+  .pv td.kibou{background:#fff !important; color:#000; font-weight:700;}
+  .pv td.nenkyu{color:#000;}
+  .pv td.off{color:#000;}
+  .pv th.day-bad{color:#000; text-decoration:underline;}
+  .pv th .kaburi{color:#000;}
+  .pv .wknd{color:#000;}
+  .pv table.roster th.sum, .pv table.roster td.sum{border-left:2px solid #666; text-align:right; white-space:nowrap;}
+  .pv table.roster td.sum{font-weight:600;}
   /* 印刷専用エリア（画面では非表示） */
   #printArea{display:none;}
   /* 印刷 */
   @media print{
     #scrRoster.has-print #rosterArea, #scrRoster.has-print #summaryArea{display:none !important;}
     #printArea{display:block !important;}
+    #printViewArea{overflow:visible; border-radius:0; padding:0;}
     #printArea .print-title{font-size:14px; font-weight:700; margin:0 0 2px; color:#000;}
     #printArea .print-note{font-size:9px; margin:0 0 6px; color:#000;}
     #printArea table.roster{font-size:8px;}
@@ -528,6 +548,17 @@
     <div id="summaryArea"></div>
     <div id="printArea"></div>
   </section>
+
+  <!-- 印刷プレビュー -->
+  <section id="scrPrint" class="hidden">
+    <button class="back-btn no-print" id="btnPvBack">← 勤務表へ戻る</button>
+    <div class="card no-print" style="margin-bottom:10px;">
+      <p class="note" style="margin:0;">印刷用の画面です。この表のまま印刷されます。</p>
+      <button class="cbtn" id="btnPvPrint" style="margin-top:8px;">印刷する</button>
+      <p class="note" style="margin:8px 0 0;">ボタンで印刷が始まらない時は、共有メニュー（□に↑のマーク）の中の「プリント」からも印刷できます。</p>
+    </div>
+    <div id="printViewArea" class="pv"></div>
+  </section>
 </main>
 
 <!-- モーダル置き場 -->
@@ -636,7 +667,7 @@ function assignmentOf(empId, date){ return state.allAssignments.find((a) => a.em
 function offAt(empId, date){ return state.allOffs.find((o) => o.employee_id === empId && o.date === date) || null; }
 
 /* ========= 画面遷移 ========= */
-const SCREENS = ["scrLogin", "scrHome", "scrSoon", "scrMembers", "scrRoster", "scrChat", "scrQa"];
+const SCREENS = ["scrLogin", "scrHome", "scrSoon", "scrMembers", "scrRoster", "scrChat", "scrQa", "scrPrint"];
 function show(id){
   SCREENS.forEach((s) => $(s).classList.toggle("hidden", s !== id));
   $("appHeader").classList.toggle("hidden", id === "scrLogin" || !state.user);
@@ -934,6 +965,11 @@ function renderPrintArea(){
   html += "</tbody></table>";
   area.innerHTML = html;
   sec.classList.add("has-print");
+}
+/* 印刷プレビュー画面（アプリ内ブラウザ等で window.print() が効かない環境向け） */
+function openPrintView(){
+  $("printViewArea").innerHTML = $("printArea").innerHTML;
+  show("scrPrint");
 }
 
 /* ========= モーダル共通 ========= */
@@ -2383,11 +2419,9 @@ function wireEvents(){
   $("btnAxisRoute").addEventListener("click", () => { state.axis = "route"; renderRoster(); });
   $("btnPrint").addEventListener("click", () => {
     if (state.axis !== "person"){ state.axis = "person"; renderRoster(); }
-    const ua = navigator.userAgent || "";
     const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-    const embeddedIos = /iPhone|iPad/.test(ua) && !/Safari/.test(ua);
-    if (standalone || embeddedIos){
-      // ホーム画面アプリ・アプリ内ブラウザでは window.print() が無反応になるため、印刷専用画面を別ウィンドウで開く
+    if (standalone){
+      // ホーム画面アプリでは window.print() が無反応になるため、印刷専用画面を別ウィンドウで開く
       const w = window.open("", "_blank");
       if (w){
         const css = "body{font-family:sans-serif;color:#000;background:#fff;margin:8mm;}"
@@ -2409,13 +2443,14 @@ function wireEvents(){
         w.document.write("<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>勤務表</title><style>" + css + "</style></head><body>" + $("printArea").innerHTML + "</body></html>");
         w.document.close();
         setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 600);
-      } else {
-        alert("印刷用の画面を開けませんでした。Safariでポータルを開き直してから印刷してください。");
+        return;
       }
-    } else {
-      window.print();
+      // 別ウィンドウが開けなかった場合はアプリ内の印刷プレビューへ
     }
+    openPrintView();
   });
+  $("btnPvBack").addEventListener("click", () => show("scrRoster"));
+  $("btnPvPrint").addEventListener("click", () => window.print());
   $("btnPlan").addEventListener("click", openPlanDialog);
   $("btnAuto").addEventListener("click", runAutoCreate);
   $("btnCheck").addEventListener("click", openCheck);
