@@ -793,12 +793,9 @@ function dayHeadCells(dates){
   dates.forEach((d) => {
     const p = parseDateStr(d);
     const unfilled = unfilledRoutes(d).length > 0;
-    const kibouCount = state.allOffs.filter((o) => o.date === d && o.kind === "kibou").length;
-    const kaburi = unfilled && kibouCount >= 2;
     const wd = new Date(p.y, p.m - 1, p.d).getDay();
     th += '<th data-date="' + d + '" class="day-head' + (unfilled ? " day-bad" : "") + '">'
       + '<span class="' + (wd === 0 || wd === 6 ? "wknd" : "") + '">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span>"
-      + (kaburi ? '<span class="kaburi">希望かぶり</span>' : "")
       + "</th>";
   });
   return th;
