@@ -209,6 +209,7 @@
   .msg-row.own .bubble{background:#2a2413; border-color:var(--gold2);}
   .bubble.broadcast{border:2px solid var(--red);}
   .bc-badge{background:var(--red); color:#fff; font-size:10px; font-weight:700; border-radius:4px; padding:1px 6px; margin-right:6px; vertical-align:1px;}
+  .ho-title{font-weight:700; font-size:15px; color:var(--gold); margin:10px 2px 0;}
   .msg-time{font-size:10px; color:var(--muted); margin-top:2px; padding:0 4px;}
   .msg-imgs img{width:104px; height:104px; object-fit:cover; border-radius:8px; margin:6px 6px 0 0; cursor:pointer;}
   .pinned{border:2px solid var(--red); border-radius:12px; padding:10px; margin-bottom:12px; background:#2a1518;}
@@ -437,6 +438,7 @@
       <button class="cbtn" id="btnViewCal">希望休カレンダー</button>
     </div>
     <div id="chatMsgView">
+      <div id="hoTitle" class="ho-title hidden"></div>
       <div id="pinnedArea"></div>
       <div id="timeline" class="timeline"></div>
       <div class="card compose">
@@ -1627,6 +1629,11 @@ const CHAT_ROOMS = [
   { id: "shift", label: "シフト相談" },
   { id: "zatsudan", label: "雑談" },
 ];
+function isHandoverRoom(room){ return typeof room === "string" && room.indexOf("gyomu-r") === 0; }
+function handoverRouteOf(room){
+  if (!isHandoverRoom(room)) return null;
+  return routeById(Number(room.slice(7))) || null;
+}
 
 function setTileBadge(id, n){
   const el = $(id);
@@ -1673,7 +1680,10 @@ async function markReads(room){
 function renderRoomTabs(){
   const wrap = $("roomTabs");
   wrap.innerHTML = "";
-  const rooms = chatState.kind === "chat" ? CHAT_ROOMS : [{ id: "gyomu", label: "業務連絡" }];
+  const rooms = chatState.kind === "chat" ? CHAT_ROOMS
+    : [{ id: "gyomu", label: "全体" }].concat(
+        state.routes.filter((r) => !isFreeRoute(r))
+          .map((r) => ({ id: "gyomu-r" + r.id, label: r.name })));
   rooms.forEach((r) => {
     const b = document.createElement("button");
     b.className = "cbtn" + (chatState.room === r.id ? " on" : "");
@@ -1684,6 +1694,14 @@ function renderRoomTabs(){
   });
   const isShift = chatState.kind === "chat" && chatState.room === "shift";
   $("shiftViewTabs").classList.toggle("hidden", !isShift);
+  const ho = chatState.kind === "notice" && isHandoverRoom(chatState.room);
+  const hoRoute = ho ? handoverRouteOf(chatState.room) : null;
+  $("hoTitle").classList.toggle("hidden", !ho);
+  $("hoTitle").textContent = ho && hoRoute ? hoRoute.name + "コースの引き継ぎ事項" : "";
+  const bcTgl = document.querySelector(".bc-toggle");
+  if (bcTgl) bcTgl.style.display = ho ? "none" : "";
+  $("chatInput").placeholder = ho && hoRoute
+    ? hoRoute.name + "の引き継ぎ事項を入力" : "メッセージを入力";
   $("btnViewMsg").classList.toggle("on", chatState.view === "messages");
   $("btnViewCal").classList.toggle("on", chatState.view === "calendar");
 }
@@ -1940,18 +1958,19 @@ async function sendMessage(){
   const btn = $("btnSend");
   btn.disabled = true; btn.textContent = "送信中…";
   try {
+    const bc = !isHandoverRoom(chatState.room) && $("chkBroadcast").checked;
     const { error } = await sb.from("chat_messages").insert({
       room: chatState.room, author_id: state.user.id, body: body,
-      is_broadcast: $("chkBroadcast").checked, images: imgs,
+      is_broadcast: bc, images: imgs,
     });
     if (error) throw error;
-    const wasBroadcast = $("chkBroadcast").checked;
+    const wasBroadcast = bc;
     $("chatInput").value = "";
     chatState.pendingImages = [];
     renderImgPreview();
     $("chkBroadcast").checked = false;
     await loadRoom(chatState.room);
-    notifyOthers(body, wasBroadcast);
+    if (!isHandoverRoom(chatState.room)) notifyOthers(body, wasBroadcast);
   } catch (err) {
     showErr("投稿に失敗しました：" + (err.message || err));
   } finally {
