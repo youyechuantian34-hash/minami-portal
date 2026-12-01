@@ -558,6 +558,7 @@
       <p class="note" style="margin:8px 0 0;">ボタンで印刷が始まらない時は、共有メニュー（□に↑のマーク）の中の「プリント」からも印刷できます。</p>
     </div>
     <div id="printViewArea" class="pv"></div>
+    <button class="back-btn no-print" id="btnPvBack2" style="margin-top:12px;">← 勤務表へ戻る</button>
   </section>
 </main>
 
@@ -812,7 +813,7 @@ function renderPersonAxis(){
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
-        inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">' + esc(et) + "</span>"
+        inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">8:00〜' + esc(et) + "</span>"
           + (asg.end_time_manual ? '<span class="mn">手動</span>' : "");
       } else { cls += " off"; inner = "○"; }
       html += '<td class="' + cls + '" data-emp="' + e.id + '" data-date="' + d + '">' + inner + "</td>";
@@ -939,7 +940,7 @@ function renderPrintArea(){
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
-        inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">' + esc(et) + "</span>"
+        inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">8:00〜' + esc(et) + "</span>"
           + (asg.end_time_manual ? '<span class="mn">手動</span>' : "");
       } else { cls += " off"; inner = "○"; }
       html += '<td class="' + cls + '">' + inner + "</td>";
@@ -2438,9 +2439,11 @@ function wireEvents(){
           + "th .kaburi{display:block;font-size:7px;}"
           + "table.roster th.sum,table.roster td.sum{border-left:2px solid #666;text-align:right;white-space:nowrap;}"
           + "table.roster td.sum{font-weight:600;}"
+          + ".closebtn{font-size:14px;padding:10px 16px;margin-bottom:12px;background:#111;color:#fff;border:none;border-radius:8px;}"
+          + "@media print{.closebtn{display:none;}}"
           + "@page{size:A4 landscape;margin:8mm;}";
         w.document.open();
-        w.document.write("<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>勤務表</title><style>" + css + "</style></head><body>" + $("printArea").innerHTML + "</body></html>");
+        w.document.write("<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>勤務表</title><style>" + css + "</style></head><body><button class=\"closebtn\" onclick=\"window.close()\">← 閉じる（ポータルに戻る）</button>" + $("printArea").innerHTML + "</body></html>");
         w.document.close();
         setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 600);
         return;
@@ -2450,6 +2453,7 @@ function wireEvents(){
     openPrintView();
   });
   $("btnPvBack").addEventListener("click", () => show("scrRoster"));
+  $("btnPvBack2").addEventListener("click", () => show("scrRoster"));
   $("btnPvPrint").addEventListener("click", () => window.print());
   $("btnPlan").addEventListener("click", openPlanDialog);
   $("btnAuto").addEventListener("click", runAutoCreate);
