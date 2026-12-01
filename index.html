@@ -1,0 +1,2312 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>美波営業所ポータル（公開版）</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#0b0e13; --bg2:#12161d; --panel:#171c26; --panel2:#1e2534;
+    --line:#2c3547; --text:#e8eaf0; --muted:#9aa5b8; --gold:#d4af5f; --gold2:#b8912f;
+    --red:#ff6b6b; --yellow:#8a6d1f; --yellowbg:#5c4a12;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%);
+    background-attachment:fixed; color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    font-size:15px; line-height:1.5; min-height:100vh;
+  }
+  button{font-family:inherit; cursor:pointer;}
+  .hidden{display:none !important;}
+
+  /* ヘッダー */
+  header{
+    position:sticky; top:0; z-index:50; display:flex; align-items:center; gap:8px;
+    padding:10px 12px; background:rgba(11,14,19,.92); backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--gold2);
+  }
+  header .ttl{font-weight:700; font-size:16px; color:var(--gold); white-space:nowrap;}
+  header .who{margin-left:auto; display:flex; align-items:center; gap:8px; min-width:0;}
+  header .who .nm{font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .badge{font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--gold); color:var(--gold); white-space:nowrap;}
+  .badge.staff{border-color:var(--muted); color:var(--muted);}
+  .hbtn{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; white-space:nowrap;}
+
+  main{padding:12px; max-width:1100px; margin:0 auto;}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px;}
+  .note{color:var(--muted); font-size:13px;}
+  .err{background:#4a1d1d; border:1px solid var(--red); color:#ffd7d7; border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:14px;}
+  .warn{background:#4a3d12; border:1px solid var(--gold); color:#ffe9a8; border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:14px;}
+
+  /* ログイン */
+  .login-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .name-btn{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:12px; padding:16px 10px; font-size:16px; font-weight:600; text-align:center;
+  }
+  .name-btn:active{border-color:var(--gold);}
+
+  /* ホームタイル */
+  .tiles{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+  .tile{
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:26px 10px; text-align:center; font-size:18px; font-weight:700; color:var(--text);
+  }
+  .tile .sub{display:block; font-size:12px; color:var(--muted); font-weight:400; margin-top:6px;}
+  .tile:active{border-color:var(--gold);}
+  .back-btn{background:none; border:none; color:var(--gold); font-size:15px; padding:6px 0;}
+
+  /* メンバー管理 */
+  .member-row{display:flex; align-items:center; gap:10px; padding:10px 4px; border-bottom:1px solid var(--line);}
+  .member-row:last-child{border-bottom:none;}
+  .member-row .nm{font-weight:600;}
+  .switch{margin-left:auto; position:relative; width:52px; height:30px; flex:none;}
+  .switch input{opacity:0; width:0; height:0;}
+  .slider{position:absolute; inset:0; background:#39415a; border-radius:999px; transition:.2s;}
+  .slider:before{content:""; position:absolute; width:24px; height:24px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s;}
+  .switch input:checked + .slider{background:var(--gold2);}
+  .switch input:checked + .slider:before{transform:translateX(22px);}
+
+  /* 勤務表コントロール */
+  .controls{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;}
+  .controls select{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:8px; font-size:15px;
+  }
+  .cbtn{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font-size:14px;}
+  .cbtn.on{border-color:var(--gold); color:var(--gold); font-weight:700;}
+
+  /* 勤務表テーブル */
+  .tbl-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel);}
+  table.roster{border-collapse:separate; border-spacing:0; width:max-content; min-width:100%; font-size:12px;}
+  table.roster th, table.roster td{border-right:1px solid var(--line); border-bottom:1px solid var(--line); padding:4px 3px; text-align:center; min-width:40px; vertical-align:middle;}
+  table.roster thead th{background:var(--panel2); position:sticky; top:0; z-index:3; font-weight:600;}
+  table.roster th.name-col, table.roster td.name-col{
+    position:sticky; left:0; z-index:2; background:var(--panel2); min-width:74px; max-width:74px;
+    font-weight:600; font-size:12px; white-space:nowrap;
+  }
+  table.roster thead th.name-col{z-index:4;}
+  td.cell{cursor:default;}
+  body.is-admin td.cell{cursor:pointer;}
+  td.cell .rt{display:block; font-weight:700; font-size:12px;}
+  td.cell .tm{display:block; font-size:10px; color:var(--muted);}
+  td.cell .mn{display:inline-block; font-size:9px; color:var(--gold); border:1px solid var(--gold2); border-radius:4px; padding:0 3px; margin-top:1px;}
+  td.kibou{background:var(--yellowbg); color:#ffe9a8; font-weight:700;}
+  td.nenkyu{color:#ffb3b3; font-weight:600;}
+  td.off{color:var(--muted);}
+  th.day-bad{color:var(--red); font-weight:800;}
+  th .kaburi{display:block; font-size:9px; color:var(--red); font-weight:700;}
+  td.unfilled{color:var(--red); font-weight:800;}
+  .wknd{color:#8fb7ff;}
+
+  /* 集計 */
+  table.sum{border-collapse:collapse; width:100%; font-size:13px;}
+  table.sum th, table.sum td{border:1px solid var(--line); padding:6px 4px; text-align:center;}
+  table.sum th{background:var(--panel2);}
+  table.sum td.nm, table.sum th.nm{text-align:left; font-weight:600; white-space:nowrap;}
+  .sum-scroll{overflow-x:auto;}
+
+  /* モーダル */
+  .modal-bg{
+    position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:100;
+    display:flex; align-items:flex-end; justify-content:center;
+  }
+  .modal{
+    background:var(--panel); width:100%; max-width:560px; max-height:88vh; overflow-y:auto;
+    border-radius:16px 16px 0 0; padding:16px; border-top:2px solid var(--gold2);
+  }
+  .modal h3{margin:0 0 4px; font-size:17px;}
+  .opt-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0;}
+  .opt{
+    background:var(--panel2); border:1px solid var(--line); color:var(--text);
+    border-radius:10px; padding:12px 8px; font-size:15px; font-weight:600; text-align:center;
+  }
+  .opt.sel{border-color:var(--gold); color:var(--gold); background:#2a2413;}
+  .opt .w{color:var(--red); font-size:12px;}
+  .modal .row{display:flex; gap:8px; align-items:center; margin:10px 0;}
+  .modal input[type="time"]{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:8px; font-size:16px; color-scheme:dark;
+  }
+  .modal input[type="number"]{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:8px; font-size:16px; color-scheme:dark; width:130px;
+  }
+
+  /* チェック・版一覧 */
+  .issue{border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px;}
+  .issue .ttl2{font-weight:700;}
+  .issue .sg{color:var(--muted); font-size:13px; margin-top:2px;}
+  .ver-row{display:flex; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid var(--line);}
+  .ver-row:last-child{border-bottom:none;}
+  .modal select{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:8px; font-size:15px; flex:1; min-width:0;
+  }
+  .primary{background:var(--gold2); color:#fff; border:none; border-radius:10px; padding:12px; font-size:16px; font-weight:700; width:100%;}
+  .ghost{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; width:100%;}
+  .danger{background:#5a2323; color:#ffd7d7; border:1px solid var(--red); border-radius:10px; padding:12px; font-size:15px; width:100%;}
+  .day-route{border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px;}
+  .day-route .rn{font-weight:700; margin-bottom:6px;}
+  .off-row{display:flex; align-items:center; gap:8px; padding:8px 4px; border-bottom:1px solid var(--line);}
+  .off-row:last-child{border-bottom:none;}
+  .mini{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; margin-left:auto;}
+
+  /* チャット・業務連絡（v3） */
+  .tile{position:relative;}
+  .tile-badge{
+    position:absolute; top:8px; right:8px; background:var(--red); color:#fff;
+    font-size:11px; font-weight:700; border-radius:999px; padding:2px 8px;
+  }
+  .rbadge{background:var(--red); color:#fff; font-size:10px; font-weight:700; border-radius:999px; padding:1px 7px;}
+  .timeline{display:flex; flex-direction:column; gap:10px; padding:4px 2px 12px;}
+  .day-sep{text-align:center; color:var(--muted); font-size:11px; margin:6px 0 0;}
+  .msg-row{display:flex; flex-direction:column; max-width:84%;}
+  .msg-row.own{align-self:flex-end; align-items:flex-end;}
+  .msg-row.other{align-self:flex-start; align-items:flex-start;}
+  .msg-name{font-size:11px; color:var(--muted); margin:0 4px 2px;}
+  .bubble{
+    background:var(--panel2); border:1px solid var(--line); border-radius:14px;
+    padding:8px 10px; word-break:break-word; font-size:15px;
+  }
+  .msg-row.own .bubble{background:#2a2413; border-color:var(--gold2);}
+  .bubble.broadcast{border:2px solid var(--red);}
+  .bc-badge{background:var(--red); color:#fff; font-size:10px; font-weight:700; border-radius:4px; padding:1px 6px; margin-right:6px; vertical-align:1px;}
+  .msg-time{font-size:10px; color:var(--muted); margin-top:2px; padding:0 4px;}
+  .msg-imgs img{width:104px; height:104px; object-fit:cover; border-radius:8px; margin:6px 6px 0 0; cursor:pointer;}
+  .pinned{border:2px solid var(--red); border-radius:12px; padding:10px; margin-bottom:12px; background:#2a1518;}
+  .pinned .msg-row{max-width:100%; margin-top:8px;}
+  .pinned-ttl{font-weight:700; color:#ffb3b3; font-size:14px;}
+  .compose textarea{
+    width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:10px; padding:10px; font-size:16px; resize:vertical; font-family:inherit;
+  }
+  .compose-row{display:flex; align-items:center; gap:14px; margin-bottom:8px;}
+  .bc-toggle{font-size:14px; font-weight:600; color:#ffb3b3;}
+  .bc-toggle input{width:18px; height:18px; vertical-align:-3px;}
+  .img-preview{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:6px;}
+  .img-preview .pv{position:relative;}
+  .img-preview img{width:64px; height:64px; object-fit:cover; border-radius:8px; display:block;}
+  .img-preview button{
+    position:absolute; top:-7px; right:-7px; width:22px; height:22px; border-radius:50%;
+    background:#5a2323; color:#fff; border:1px solid var(--red); font-size:13px; line-height:1; padding:0;
+  }
+  /* 希望休カレンダー */
+  .cal-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-top:8px;}
+  .cal-head{text-align:center; font-size:11px; color:var(--muted); padding:2px 0;}
+  .cal-cell{
+    min-height:58px; border:1px solid var(--line); border-radius:8px; padding:3px;
+    font-size:12px; background:var(--panel2); cursor:pointer;
+  }
+  .cal-cell.empty{border:none; background:transparent; cursor:default; min-height:0;}
+  .cal-cell.staged{border:2px solid #ffd94d; background:var(--yellowbg);}
+  .cal-cell.removed{opacity:.55;}
+  .cal-cell .dnum{font-weight:700;}
+  .cal-cell .mark{font-size:9px; color:#ffd94d; display:block; font-weight:700;}
+  .cal-cell .delmark{font-size:9px; color:var(--red); display:block; font-weight:700;}
+  .cal-cell .others{
+    font-size:9px; background:var(--panel); border:1px solid var(--line);
+    border-radius:4px; padding:0 4px; display:inline-block; margin-top:2px; color:var(--muted);
+  }
+
+  /* Q&A（v4） */
+  .qa-tabs{display:flex; gap:8px; margin-bottom:12px;}
+  .qa-answer{font-size:17px; line-height:1.7; white-space:pre-wrap; word-break:break-word;}
+  .qa-qtext{font-size:16px; font-weight:700; margin-bottom:8px;}
+  .qa-field{margin-bottom:10px;}
+  .qa-field label{display:block; font-size:13px; color:var(--muted); margin-bottom:4px;}
+  .qa-field select, .qa-field input[type="text"]{
+    width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:10px; font-size:16px;
+  }
+  .voice-btn{
+    width:100%; background:var(--gold2); color:#fff; border:none; border-radius:12px;
+    padding:16px; font-size:18px; font-weight:700; margin-bottom:10px;
+  }
+  .voice-btn.rec{background:#8c2f2f;}
+  .cand-btn{
+    display:block; width:100%; text-align:left; background:var(--panel2); color:var(--text);
+    border:1px solid var(--line); border-radius:10px; padding:10px; font-size:15px; margin-bottom:8px;
+  }
+  .arr-result{font-size:17px; font-weight:700; line-height:1.9;}
+  .modal textarea{
+    width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:10px; font-size:16px; font-family:inherit; resize:vertical;
+  }
+  .modal input[type="text"]{
+    width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:10px; font-size:16px;
+  }
+
+  /* 印刷 */
+  @media print{
+    body{background:#fff !important; color:#000;}
+    header, .no-print, .modal-bg{display:none !important;}
+    main{padding:0; max-width:none;}
+    .card{border:none; padding:0; background:#fff;}
+    .tbl-wrap{overflow:visible; border:none;}
+    table.roster{font-size:9px; width:100%;}
+    table.roster th, table.roster td{border-color:#999; color:#000; background:#fff !important;}
+    table.roster th.name-col, table.roster td.name-col,
+    table.roster thead th{background:#fff !important; position:static;}
+    td.kibou{background:#fff59d !important; color:#000; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    th.day-bad, td.unfilled{color:#d00 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    td.cell .tm{color:#333;}
+    @page{size:A4 landscape; margin:8mm;}
+  }
+</style>
+</head>
+<body>
+<header class="hidden" id="appHeader">
+  <div class="ttl">美波営業所ポータル</div>
+  <div class="who">
+    <span class="nm" id="hdrName"></span>
+    <span class="badge" id="hdrBadge"></span>
+    <button class="hbtn" id="btnSwitch">メンバー切替</button>
+  </div>
+</header>
+
+<main>
+  <div id="keyWarn" class="warn hidden">⚠ Supabaseのキーが未設定です。index.html 先頭の設定ブロックに Publishable キーを貼ってください。このままではデータに接続できません。</div>
+  <div id="errBox" class="err hidden"></div>
+
+  <!-- ログイン -->
+  <section id="scrLogin">
+    <div class="card">
+      <h2 style="margin:0 0 6px;">ログイン</h2>
+      <p class="note">自分の名前を選んでください。</p>
+      <div class="login-grid" id="loginGrid"></div>
+      <p class="note" id="loginLoading">読み込み中…</p>
+    </div>
+  </section>
+
+  <!-- ホーム -->
+  <section id="scrHome" class="hidden">
+    <div class="tiles">
+      <button class="tile" data-goto="chat">チャット<span class="sub">シフト相談・雑談</span><span class="tile-badge hidden" id="badgeChat"></span></button>
+      <button class="tile" data-goto="notice">業務連絡<span class="sub">お知らせ</span><span class="tile-badge hidden" id="badgeNotice"></span></button>
+      <button class="tile" data-goto="roster">勤務表<span class="sub">シフト表</span></button>
+      <button class="tile" data-goto="qa">Q&amp;A<span class="sub">よくある質問</span></button>
+    </div>
+    <div id="adminEntry" class="hidden" style="margin-top:12px;">
+      <button class="tile" data-goto="members" style="width:100%;">メンバー管理<span class="sub">管理者の設定</span></button>
+    </div>
+    <p class="note" style="margin-top:14px;">公開版 v1（試作）</p>
+  </section>
+
+  <!-- 準備中（チャット/業務連絡/Q&A） -->
+  <section id="scrSoon" class="hidden">
+    <button class="back-btn" data-back>← ホームへ戻る</button>
+    <div class="card" style="text-align:center; padding:36px 14px;">
+      <div style="font-size:20px; font-weight:700;" id="soonTitle">準備中</div>
+      <p class="note">この機能は次のバージョンで追加します。</p>
+    </div>
+  </section>
+
+  <!-- チャット・業務連絡 -->
+  <section id="scrChat" class="hidden">
+    <button class="back-btn" data-back>← ホームへ戻る</button>
+    <div class="controls">
+      <h2 id="chatTitle" style="margin:0; font-size:19px;">チャット</h2>
+      <button class="cbtn" id="btnChatReload" style="margin-left:auto;">更新</button>
+    </div>
+    <div class="controls" id="roomTabs"></div>
+    <div class="controls hidden" id="shiftViewTabs">
+      <button class="cbtn" id="btnViewMsg">メッセージ</button>
+      <button class="cbtn" id="btnViewCal">希望休カレンダー</button>
+    </div>
+    <div id="chatMsgView">
+      <div id="pinnedArea"></div>
+      <div id="timeline" class="timeline"></div>
+      <div class="card compose">
+        <p id="filterMsg" style="color:#ff9c9c; font-size:13px; margin:0 0 6px;"></p>
+        <div id="imgPreview" class="img-preview"></div>
+        <div class="compose-row">
+          <button class="cbtn" id="btnPhoto" type="button">📷 写真</button>
+          <label class="bc-toggle"><input type="checkbox" id="chkBroadcast"> 全員に発信</label>
+        </div>
+        <textarea id="chatInput" rows="2" placeholder="メッセージを入力"></textarea>
+        <button class="primary" id="btnSend" style="margin-top:8px;">送信</button>
+        <input type="file" id="filePhoto" accept="image/*" multiple class="hidden">
+      </div>
+    </div>
+    <div id="chatCalView" class="hidden">
+      <div class="card">
+        <div class="controls">
+          <button class="cbtn" id="btnCalPrev">← 前の期間</button>
+          <span id="calPeriodLabel" style="font-weight:700;"></span>
+          <button class="cbtn" id="btnCalNext">次の期間 →</button>
+        </div>
+        <p class="note">自分の希望休の日をタップして選び、「勤務表に反映する」を押すと登録されます。タップしただけでは登録されません。</p>
+        <div id="calGrid" class="cal-grid"></div>
+        <p class="note" id="calMsg" style="margin-top:10px;"></p>
+        <button class="primary" id="btnCalReflect">勤務表に反映する</button>
+        <h4 style="margin:16px 0 4px;">みんなの希望休</h4>
+        <div id="calList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Q&A -->
+  <section id="scrQa" class="hidden">
+    <button class="back-btn" data-back>← ホームへ戻る</button>
+    <div class="qa-tabs">
+      <button class="cbtn on" id="btnQaTabQa" style="flex:1;">Q&amp;A</button>
+      <button class="cbtn" id="btnQaTabArr" style="flex:1;">到着目安</button>
+    </div>
+    <div id="qaViewQa">
+      <button class="voice-btn" id="btnVoice">🎤 音声で質問</button>
+      <p class="note" id="voiceMsg" style="margin:0 0 8px;"></p>
+      <div id="voiceStopRow" class="hidden" style="margin-bottom:10px;">
+        <button class="ghost" id="btnStopSpeak" style="width:auto; padding:8px 14px;">読み上げを止める</button>
+      </div>
+      <div class="card">
+        <div class="qa-field">
+          <label>キーワード検索</label>
+          <input type="text" id="qaSearch" placeholder="例：クール、着払い、信書">
+        </div>
+        <div id="qaSearchResults"></div>
+        <div class="qa-field">
+          <label>カテゴリ</label>
+          <select id="qaCatSel"></select>
+        </div>
+        <div class="qa-field" style="margin-bottom:0;">
+          <label>質問</label>
+          <select id="qaQSel"></select>
+        </div>
+      </div>
+      <div class="card" id="qaAnswerCard">
+        <div class="qa-qtext" id="qaQText"></div>
+        <div class="qa-answer" id="qaAText"></div>
+        <div id="qaEditBtns" class="hidden" style="margin-top:12px;">
+          <button class="cbtn" id="qaEditBtn">編集</button>
+          <button class="cbtn" id="qaDelBtn" style="margin-left:8px;">削除</button>
+        </div>
+      </div>
+      <button class="ghost hidden" id="btnQaAdd">＋ Q&amp;Aを追加</button>
+    </div>
+    <div id="qaViewArr" class="hidden">
+      <div class="card">
+        <div class="qa-field">
+          <label>発地（送り元）</label>
+          <select id="arrFrom"></select>
+        </div>
+        <div class="qa-field">
+          <label>着地（届け先）</label>
+          <select id="arrTo"></select>
+        </div>
+        <div class="arr-result" id="arrResult"></div>
+        <p class="note" style="margin-top:10px;">ブロック単位の目安です。市町村・離島で変わります。正確な日数は公式の郵便番号検索で確認してください。当日の集荷締切に間に合った場合の前提です。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- メンバー管理 -->
+  <section id="scrMembers" class="hidden">
+    <button class="back-btn" data-back>← ホームへ戻る</button>
+    <div class="card">
+      <h2 style="margin:0 0 4px;">メンバー管理</h2>
+      <p class="note">管理者にすると、勤務表の編集とメンバー管理ができるようになります。</p>
+      <div id="memberList"></div>
+      <p class="note" id="memberMsg"></p>
+    </div>
+  </section>
+
+  <!-- 勤務表 -->
+  <section id="scrRoster" class="hidden">
+    <button class="back-btn" data-back>← ホームへ戻る</button>
+    <div class="controls no-print">
+      <button class="cbtn" id="btnPrevPeriod">← 前の期間</button>
+      <select id="periodSel"></select>
+      <button class="cbtn" id="btnNextPeriod">次の期間 →</button>
+    </div>
+    <div class="controls no-print">
+      <button class="cbtn" id="btnAxisPerson">個人軸</button>
+      <button class="cbtn" id="btnAxisRoute">路線軸</button>
+      <button class="cbtn" id="btnPrint">印刷</button>
+      <span class="note" id="rosterHint"></span>
+    </div>
+    <div class="controls no-print hidden" id="adminControls">
+      <button class="cbtn" id="btnPlan">計画時間</button>
+      <button class="cbtn" id="btnAuto">自動作成</button>
+      <button class="cbtn" id="btnCheck">チェック</button>
+      <button class="cbtn" id="btnVersions">前に戻る</button>
+      <button class="cbtn" id="btnCsv">CSV</button>
+    </div>
+    <div id="rosterArea"></div>
+    <div id="summaryArea"></div>
+  </section>
+</main>
+
+<!-- モーダル置き場 -->
+<div id="modalRoot"></div>
+
+<script>
+"use strict";
+/* ========= 設定 ========= */
+const SUPABASE_URL = "https://hsogdrmlonuxtknbwkuu.supabase.co";
+const SUPABASE_KEY = "sb_publishable_H6ZG7ir86f_3QVaVW4wBBQ_mncFYtKg";
+const KEY_PLACEHOLDER = "ここにPublishableキーを貼る";
+
+/* ========= ユーティリティ ========= */
+const $ = (id) => document.getElementById(id);
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function pad2(n){ return String(n).padStart(2, "0"); }
+function fmtDate(y, m, d){ return y + "-" + pad2(m) + "-" + pad2(d); } // mは1始まり
+function parseDateStr(s){ const p = s.split("-").map(Number); return { y:p[0], m:p[1], d:p[2] }; }
+function dateToStr(dt){ return fmtDate(dt.getFullYear(), dt.getMonth() + 1, dt.getDate()); }
+function addDays(dateStr, n){ const p = parseDateStr(dateStr); const dt = new Date(p.y, p.m - 1, p.d + n); return dateToStr(dt); }
+function periodStartOf(dateStr){
+  const p = parseDateStr(dateStr);
+  if (p.d >= 16) return fmtDate(p.y, p.m, 16);
+  const dt = new Date(p.y, p.m - 2, 16);
+  return dateToStr(dt);
+}
+function periodEndOf(periodStart){ return addDays(addMonths(periodStart, 1), -1); }
+function addMonths(periodStart, n){
+  const p = parseDateStr(periodStart);
+  const dt = new Date(p.y, p.m - 1 + n, 16);
+  return dateToStr(dt);
+}
+function periodDates(periodStart){
+  const end = periodEndOf(periodStart);
+  const out = [];
+  let cur = periodStart;
+  while (cur <= end){ out.push(cur); cur = addDays(cur, 1); }
+  return out;
+}
+function weekdayJa(dateStr){
+  const p = parseDateStr(dateStr);
+  return ["日","月","火","水","木","金","土"][new Date(p.y, p.m - 1, p.d).getDay()];
+}
+function shortTime(t){ return t ? String(t).slice(0, 5) : ""; }
+function timeToMin(t){ const p = String(t).slice(0, 5).split(":").map(Number); return p[0] * 60 + p[1]; }
+function workMinutes(endTime){ return timeToMin(endTime) - 8 * 60 - 60; } // 退勤 − 8:00 − 休憩1h
+function fmtHM(min){
+  const sign = min < 0 ? "−" : "";
+  const a = Math.abs(min);
+  return sign + Math.floor(a / 60) + ":" + pad2(a % 60);
+}
+function fmtDiff(min){
+  const sign = min > 0 ? "+" : (min < 0 ? "−" : "±");
+  const a = Math.abs(min);
+  return sign + Math.floor(a / 60) + ":" + pad2(a % 60);
+}
+function showErr(msg){
+  const b = $("errBox");
+  if (!msg){ b.classList.add("hidden"); b.textContent = ""; return; }
+  b.textContent = msg; b.classList.remove("hidden");
+}
+
+/* ========= 状態 ========= */
+let sb = null;
+const state = {
+  user: null,
+  employees: [], routes: [], empRoutes: [], plans: {},
+  allAssignments: [], allOffs: [],
+  periodStart: periodStartOf(dateToStr(new Date())),
+  axis: "person",
+  basePeriod: periodStartOf("2026-12-01"), // 2026-11-16（期間セレクタの中心）
+};
+function empById(id){ return state.employees.find((e) => e.id === id) || null; }
+function routeById(id){ return state.routes.find((r) => r.id === id) || null; }
+function canDrive(empId, routeId){ return state.empRoutes.some((er) => er.employee_id === empId && er.route_id === routeId); }
+function displayName(e){ return e.name + (e.is_support ? "（応援）" : ""); }
+
+/* ========= データ取得 ========= */
+async function loadBase(){
+  const [emp, rt, er, pl] = await Promise.all([
+    sb.from("employees").select("*").order("id"),
+    sb.from("routes").select("*").order("id"),
+    sb.from("employee_routes").select("*"),
+    sb.from("period_plans").select("*"),
+  ]);
+  if (emp.error) throw emp.error;
+  if (rt.error) throw rt.error;
+  if (er.error) throw er.error;
+  if (pl.error) throw pl.error;
+  state.employees = emp.data; state.routes = rt.data; state.empRoutes = er.data;
+  state.plans = {};
+  pl.data.forEach((p) => { state.plans[p.period_start] = p.planned_minutes; });
+}
+async function loadRosterData(){
+  const [asg, off] = await Promise.all([
+    sb.from("assignments").select("*"),
+    sb.from("off_requests").select("*"),
+  ]);
+  if (asg.error) throw asg.error;
+  if (off.error) throw off.error;
+  state.allAssignments = asg.data; state.allOffs = off.data;
+}
+function assignmentAt(date, routeId){ return state.allAssignments.find((a) => a.date === date && a.route_id === routeId) || null; }
+function assignmentOf(empId, date){ return state.allAssignments.find((a) => a.employee_id === empId && a.date === date) || null; }
+function offAt(empId, date){ return state.allOffs.find((o) => o.employee_id === empId && o.date === date) || null; }
+
+/* ========= 画面遷移 ========= */
+const SCREENS = ["scrLogin", "scrHome", "scrSoon", "scrMembers", "scrRoster", "scrChat", "scrQa"];
+function show(id){
+  SCREENS.forEach((s) => $(s).classList.toggle("hidden", s !== id));
+  $("appHeader").classList.toggle("hidden", id === "scrLogin" || !state.user);
+  window.scrollTo(0, 0);
+}
+function goHome(){ renderHeader(); show("scrHome"); refreshBadges(); }
+function renderHeader(){
+  if (!state.user) return;
+  $("hdrName").textContent = displayName(state.user);
+  const b = $("hdrBadge");
+  b.textContent = state.user.is_admin ? "管理者" : "一般社員";
+  b.classList.toggle("staff", !state.user.is_admin);
+  document.body.classList.toggle("is-admin", !!state.user.is_admin);
+}
+
+/* ========= ログイン ========= */
+function renderLogin(){
+  const g = $("loginGrid");
+  g.innerHTML = "";
+  state.employees.forEach((e) => {
+    const btn = document.createElement("button");
+    btn.className = "name-btn";
+    btn.textContent = displayName(e);
+    btn.addEventListener("click", () => {
+      state.user = e;
+      try { localStorage.setItem("minamiPortalUser", String(e.id)); } catch (err) {}
+      goHome();
+    });
+    g.appendChild(btn);
+  });
+  $("loginLoading").textContent = state.employees.length ? "" : "社員データがありません。";
+}
+function logout(){
+  state.user = null;
+  try { localStorage.removeItem("minamiPortalUser"); } catch (err) {}
+  document.body.classList.remove("is-admin");
+  show("scrLogin");
+}
+
+/* ========= メンバー管理 ========= */
+function renderMembers(){
+  const list = $("memberList");
+  list.innerHTML = "";
+  $("memberMsg").textContent = "";
+  state.employees.forEach((e) => {
+    const row = document.createElement("div");
+    row.className = "member-row";
+    const nm = document.createElement("span");
+    nm.className = "nm"; nm.textContent = displayName(e);
+    const bd = document.createElement("span");
+    bd.className = "badge" + (e.is_admin ? "" : " staff");
+    bd.textContent = e.is_admin ? "管理者" : "一般社員";
+    const sw = document.createElement("label");
+    sw.className = "switch";
+    const inp = document.createElement("input");
+    inp.type = "checkbox"; inp.checked = !!e.is_admin;
+    inp.setAttribute("aria-label", e.name + " の管理者設定");
+    const sl = document.createElement("span"); sl.className = "slider";
+    sw.appendChild(inp); sw.appendChild(sl);
+    inp.addEventListener("change", () => toggleAdmin(e, inp));
+    row.appendChild(nm); row.appendChild(bd); row.appendChild(sw);
+    list.appendChild(row);
+  });
+}
+async function toggleAdmin(e, inp){
+  const turningOff = !inp.checked;
+  const adminCount = state.employees.filter((x) => x.is_admin).length;
+  if (turningOff && e.is_admin && adminCount <= 1){
+    inp.checked = true;
+    $("memberMsg").textContent = "管理者が0人になってしまうため、最後の管理者は外せません。";
+    return;
+  }
+  try {
+    const { error } = await sb.from("employees").update({ is_admin: inp.checked }).eq("id", e.id);
+    if (error) throw error;
+    e.is_admin = inp.checked;
+    if (state.user && state.user.id === e.id) state.user.is_admin = inp.checked;
+    $("memberMsg").textContent = e.name + " さんを" + (inp.checked ? "管理者にしました。" : "一般社員にしました。");
+    renderHeader(); renderMembers();
+  } catch (err) {
+    inp.checked = !inp.checked;
+    showErr("メンバー情報の更新に失敗しました：" + (err.message || err));
+  }
+}
+
+/* ========= 勤務表 ========= */
+function setupPeriodSelector(){
+  const sel = $("periodSel");
+  sel.innerHTML = "";
+  for (let i = -6; i <= 6; i++){
+    const ps = addMonths(state.basePeriod, i);
+    const p = parseDateStr(ps);
+    const opt = document.createElement("option");
+    opt.value = ps;
+    opt.textContent = p.y + "年" + p.m + "月16日〜" + "（" + ps + "開始）";
+    sel.appendChild(opt);
+  }
+  sel.value = state.periodStart;
+}
+function unfilledRoutes(date){
+  return state.routes.filter((r) => !assignmentAt(date, r.id));
+}
+function renderRoster(){
+  setupPeriodSelector();
+  $("adminControls").classList.toggle("hidden", !(state.user && state.user.is_admin));
+  $("btnAxisPerson").classList.toggle("on", state.axis === "person");
+  $("btnAxisRoute").classList.toggle("on", state.axis === "route");
+  $("rosterHint").textContent = state.user && state.user.is_admin
+    ? "セルをタップすると変更できます。日付をタップするとその日の編集ができます。"
+    : "閲覧のみ（編集は管理者だけです）";
+  if (state.axis === "person") renderPersonAxis(); else renderRouteAxis();
+  renderSummary();
+}
+function dayHeadCells(dates){
+  let th = "";
+  dates.forEach((d) => {
+    const p = parseDateStr(d);
+    const unfilled = unfilledRoutes(d).length > 0;
+    const kibouCount = state.allOffs.filter((o) => o.date === d && o.kind === "kibou").length;
+    const kaburi = unfilled && kibouCount >= 2;
+    const wd = new Date(p.y, p.m - 1, p.d).getDay();
+    th += '<th data-date="' + d + '" class="day-head' + (unfilled ? " day-bad" : "") + '">'
+      + '<span class="' + (wd === 0 || wd === 6 ? "wknd" : "") + '">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span>"
+      + (kaburi ? '<span class="kaburi">希望かぶり</span>' : "")
+      + "</th>";
+  });
+  return th;
+}
+function renderPersonAxis(){
+  const dates = periodDates(state.periodStart);
+  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  let html = '<div class="tbl-wrap"><table class="roster"><thead><tr><th class="name-col">名前</th>' + dayHeadCells(dates) + "</tr></thead><tbody>";
+  ordered.forEach((e) => {
+    html += '<tr><td class="name-col">' + esc(displayName(e)) + "</td>";
+    dates.forEach((d) => {
+      const off = offAt(e.id, d);
+      const asg = assignmentOf(e.id, d);
+      let cls = "cell", inner = "";
+      if (off && off.kind === "kibou"){ cls += " kibou"; inner = "◎"; }
+      else if (off && off.kind === "nenkyu"){ cls += " nenkyu"; inner = "年休"; }
+      else if (asg){
+        const r = routeById(asg.route_id);
+        const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
+        inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">' + esc(et) + "</span>"
+          + (asg.end_time_manual ? '<span class="mn">手動</span>' : "");
+      } else { cls += " off"; inner = "○"; }
+      html += '<td class="' + cls + '" data-emp="' + e.id + '" data-date="' + d + '">' + inner + "</td>";
+    });
+    html += "</tr>";
+  });
+  html += "</tbody></table></div>";
+  $("rosterArea").innerHTML = html;
+  bindRosterCells();
+}
+function renderRouteAxis(){
+  const dates = periodDates(state.periodStart);
+  let html = '<div class="tbl-wrap"><table class="roster"><thead><tr><th class="name-col">路線</th>' + dayHeadCells(dates) + "</tr></thead><tbody>";
+  state.routes.forEach((r) => {
+    html += '<tr><td class="name-col">' + esc(r.name) + '<span class="tm" style="display:block;font-size:10px;color:var(--muted);">' + shortTime(r.end_min) + "〜" + shortTime(r.end_max) + "</span></td>";
+    dates.forEach((d) => {
+      const asg = assignmentAt(d, r.id);
+      if (asg){
+        const e = empById(asg.employee_id);
+        html += '<td class="cell" data-emp="' + asg.employee_id + '" data-date="' + d + '">' + esc(e ? e.name : "?") + "</td>";
+      } else {
+        html += '<td class="unfilled">未配置</td>';
+      }
+    });
+    html += "</tr>";
+  });
+  html += "</tbody></table></div>";
+  $("rosterArea").innerHTML = html;
+  bindRosterCells();
+}
+function bindRosterCells(){
+  if (!state.user || !state.user.is_admin) return;
+  document.querySelectorAll("#rosterArea td.cell").forEach((td) => {
+    td.addEventListener("click", () => openCellEditor(Number(td.dataset.emp), td.dataset.date));
+  });
+  document.querySelectorAll("#rosterArea th.day-head").forEach((th) => {
+    th.style.cursor = "pointer";
+    th.addEventListener("click", () => openDayEditor(th.dataset.date));
+  });
+}
+
+/* ---- 集計 ---- */
+function periodStats(empId, ps){
+  const dates = periodDates(ps);
+  const asgs = state.allAssignments.filter((a) => a.employee_id === empId && a.period_start === ps);
+  const offs = state.allOffs.filter((o) => o.employee_id === empId && periodStartOf(o.date) === ps);
+  let work = 0;
+  asgs.forEach((a) => {
+    const r = routeById(a.route_id);
+    const et = a.end_time || (r ? r.end_max : null);
+    if (et) work += workMinutes(et);
+  });
+  const busyDays = new Set();
+  asgs.forEach((a) => busyDays.add(a.date));
+  offs.forEach((o) => busyDays.add(o.date));
+  const koukyu = dates.filter((d) => !busyDays.has(d)).length;
+  const plan = state.plans[ps];
+  return {
+    work: work,
+    diff: (plan != null ? work - plan : null),
+    shukkin: asgs.length,
+    koukyu: koukyu,
+    kibou: offs.filter((o) => o.kind === "kibou").length,
+    nenkyu: offs.filter((o) => o.kind === "nenkyu").length,
+  };
+}
+function renderSummary(){
+  const area = $("summaryArea");
+  if (state.axis !== "person"){ area.innerHTML = ""; return; }
+  const ps = state.periodStart;
+  const plan = state.plans[ps];
+  // 累計の対象期間：割り当てデータがある期間のうち、表示期間以前のもの
+  const periodsWithData = [...new Set(state.allAssignments.map((a) => a.period_start))]
+    .filter((p) => p <= ps).sort();
+  const regulars = state.employees.filter((e) => !e.is_support);
+  let html = '<div class="card" style="margin-top:12px;"><h3 style="margin:0 0 4px;">集計（正社員）</h3>'
+    + '<p class="note">単月の計画労働時間：' + (plan != null ? fmtHM(plan) : "未設定") + "　／　労働時間＝退勤 − 8:00 − 休憩1時間</p>"
+    + '<div class="sum-scroll"><table class="sum"><thead><tr>'
+    + "<th class='nm'>名前</th><th>単月 時間</th><th>単月 時間差</th><th>出勤</th><th>公休</th><th>希望休</th><th>年休</th>"
+    + "<th>累計 時間差</th><th>累計 公休</th><th>累計 年休</th></tr></thead><tbody>";
+  regulars.forEach((e) => {
+    const s = periodStats(e.id, ps);
+    let cumDiff = 0, cumDiffAny = false, cumKoukyu = 0, cumNenkyu = 0;
+    periodsWithData.forEach((p) => {
+      const st = periodStats(e.id, p);
+      if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
+      cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
+    });
+    html += "<tr><td class='nm'>" + esc(e.name) + "</td>"
+      + "<td>" + fmtHM(s.work) + "</td>"
+      + "<td>" + (s.diff != null ? fmtDiff(s.diff) : "—") + "</td>"
+      + "<td>" + s.shukkin + "</td><td>" + s.koukyu + "</td><td>" + s.kibou + "</td><td>" + s.nenkyu + "</td>"
+      + "<td>" + (cumDiffAny ? fmtDiff(cumDiff) : "—") + "</td>"
+      + "<td>" + cumKoukyu + "</td><td>" + cumNenkyu + "</td></tr>";
+  });
+  html += "</tbody></table></div></div>";
+  area.innerHTML = html;
+}
+
+/* ========= モーダル共通 ========= */
+function openModal(html){
+  $("modalRoot").innerHTML = '<div class="modal-bg"><div class="modal">' + html + "</div></div>";
+  $("modalRoot").querySelector(".modal-bg").addEventListener("click", (ev) => {
+    if (ev.target.classList.contains("modal-bg")) closeModal();
+  });
+}
+function closeModal(){ $("modalRoot").innerHTML = ""; }
+function showChoiceDialog(message, buttons){
+  return new Promise((resolve) => {
+    const root = document.createElement("div");
+    root.className = "modal-bg";
+    root.style.zIndex = "200";
+    let btns = "";
+    buttons.forEach((b, i) => {
+      btns += '<button class="' + (b.cls || "ghost") + '" data-i="' + i + '" style="margin-top:8px;">' + esc(b.label) + "</button>";
+    });
+    root.innerHTML = '<div class="modal"><p style="margin:4px 0 6px; font-weight:600;">' + esc(message) + "</p>" + btns + "</div>";
+    document.body.appendChild(root);
+    root.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = buttons[Number(btn.dataset.i)].key;
+        root.remove();
+        resolve(key);
+      });
+    });
+  });
+}
+
+/* ========= セルタップ編集 ========= */
+let editing = null;
+function currentStateText(empId, date){
+  const off = offAt(empId, date);
+  if (off && off.kind === "kibou") return "希望休（◎）";
+  if (off && off.kind === "nenkyu") return "年休";
+  const asg = assignmentOf(empId, date);
+  if (asg){
+    const r = routeById(asg.route_id);
+    return (r ? r.name : "?") + "（退勤 " + (asg.end_time ? shortTime(asg.end_time) : "—") + (asg.end_time_manual ? "・手動" : "") + "）";
+  }
+  return "公休（○）";
+}
+function openCellEditor(empId, date){
+  const e = empById(empId);
+  if (!e) return;
+  const asg = assignmentOf(empId, date);
+  const off = offAt(empId, date);
+  editing = { empId: empId, date: date, selType: null, routeId: null };
+  if (asg){ editing.selType = "route"; editing.routeId = asg.route_id; }
+  else if (off){ editing.selType = off.kind; }
+  else { editing.selType = "koukyu"; }
+  const p = parseDateStr(date);
+  let opts = "";
+  state.routes.forEach((r) => {
+    const ok = canDrive(empId, r.id);
+    opts += '<button class="opt" data-route="' + r.id + '">' + esc(r.name) + (ok ? "" : ' <span class="w">⚠担当外</span>') + "</button>";
+  });
+  opts += '<button class="opt" data-off="koukyu">公休</button>';
+  opts += '<button class="opt" data-off="kibou">希望休</button>';
+  opts += '<button class="opt" data-off="nenkyu">年休</button>';
+  openModal(
+    "<h3>" + esc(displayName(e)) + "　" + p.m + "/" + p.d + "（" + weekdayJa(date) + "）</h3>"
+    + '<p class="note">現在：' + esc(currentStateText(empId, date)) + "</p>"
+    + '<div class="opt-grid">' + opts + "</div>"
+    + '<div class="row" id="ceTimeRow"><span>退勤時刻</span><input type="time" id="ceTime"><span class="note">変えると「手動」になります</span></div>'
+    + '<button class="primary" id="ceSave">保存する</button>'
+    + '<button class="ghost" id="ceCancel" style="margin-top:8px;">キャンセル</button>'
+  );
+  const timeInput = $("ceTime");
+  function refreshSel(){
+    document.querySelectorAll("#modalRoot .opt").forEach((b) => {
+      const on = (b.dataset.route && editing.selType === "route" && Number(b.dataset.route) === editing.routeId)
+        || (b.dataset.off && editing.selType === b.dataset.off);
+      b.classList.toggle("sel", !!on);
+    });
+    $("ceTimeRow").style.display = editing.selType === "route" ? "flex" : "none";
+    if (editing.selType === "route"){
+      const r = routeById(editing.routeId);
+      const mine = assignmentOf(empId, date);
+      if (!timeInput.dataset.touched){
+        timeInput.value = (mine && mine.route_id === editing.routeId && mine.end_time)
+          ? shortTime(mine.end_time) : (r ? shortTime(r.end_max) : "");
+      }
+    }
+  }
+  timeInput.addEventListener("input", () => { timeInput.dataset.touched = "1"; });
+  document.querySelectorAll("#modalRoot .opt").forEach((b) => {
+    b.addEventListener("click", () => {
+      delete timeInput.dataset.touched;
+      if (b.dataset.route){ editing.selType = "route"; editing.routeId = Number(b.dataset.route); }
+      else { editing.selType = b.dataset.off; editing.routeId = null; }
+      refreshSel();
+    });
+  });
+  refreshSel();
+  $("ceCancel").addEventListener("click", closeModal);
+  $("ceSave").addEventListener("click", saveCellEdit);
+}
+async function deleteAssignmentRow(a){
+  if (!a) return;
+  const { error } = await sb.from("assignments").delete().eq("id", a.id);
+  if (error) throw error;
+}
+async function deleteOffRow(o){
+  if (!o) return;
+  const { error } = await sb.from("off_requests").delete().eq("id", o.id);
+  if (error) throw error;
+}
+async function upsertOff(empId, date, kind){
+  const { error } = await sb.from("off_requests")
+    .upsert({ employee_id: empId, date: date, kind: kind }, { onConflict: "employee_id,date" });
+  if (error) throw error;
+}
+async function upsertAssignment(empId, date, routeId, endTime, manual){
+  const { error } = await sb.from("assignments")
+    .upsert({ period_start: periodStartOf(date), date: date, route_id: routeId, employee_id: empId, end_time: endTime, end_time_manual: !!manual },
+      { onConflict: "date,route_id" });
+  if (error) throw error;
+}
+async function saveCellEdit(){
+  if (!editing) return;
+  const empId = editing.empId, date = editing.date;
+  const me = empById(empId);
+  const btn = $("ceSave");
+  btn.disabled = true; btn.textContent = "保存中…";
+  try {
+    if (editing.selType === "koukyu"){
+      await deleteAssignmentRow(assignmentOf(empId, date));
+      await deleteOffRow(offAt(empId, date));
+    } else if (editing.selType === "kibou" || editing.selType === "nenkyu"){
+      await deleteAssignmentRow(assignmentOf(empId, date));
+      await upsertOff(empId, date, editing.selType);
+    } else if (editing.selType === "route"){
+      const routeId = editing.routeId;
+      const route = routeById(routeId);
+      const timeVal = $("ceTime").value || shortTime(route.end_max);
+      const manual = timeVal !== shortTime(route.end_max);
+      const occupant = assignmentAt(date, routeId);
+      const mine = assignmentOf(empId, date);
+      if (occupant && occupant.employee_id !== empId){
+        const occEmp = empById(occupant.employee_id);
+        if (me.is_support && occEmp && !occEmp.is_support){
+          const choice = await showChoiceDialog(
+            route.name + " には " + occEmp.name + " さんが入っています。どうしますか？",
+            [
+              { key: "koukyu", label: occEmp.name + " さんを公休にする", cls: "primary" },
+              { key: "nenkyu", label: occEmp.name + " さんを年休にする", cls: "ghost" },
+              { key: "cancel", label: "キャンセル", cls: "ghost" },
+            ]);
+          if (choice === "cancel"){ btn.disabled = false; btn.textContent = "保存する"; return; }
+          await deleteAssignmentRow(occupant);
+          if (choice === "nenkyu") await upsertOff(occupant.employee_id, date, "nenkyu");
+        } else {
+          const choice = await showChoiceDialog(
+            route.name + " には " + (occEmp ? occEmp.name : "?") + " さんが入っています。どうしますか？",
+            [
+              { key: "swap", label: "入れ替える", cls: "primary" },
+              { key: "replace", label: "相手を外して自分が入る", cls: "ghost" },
+              { key: "cancel", label: "キャンセル", cls: "ghost" },
+            ]);
+          if (choice === "cancel"){ btn.disabled = false; btn.textContent = "保存する"; return; }
+          if (choice === "swap" && mine){
+            const myRoute = routeById(mine.route_id);
+            await deleteAssignmentRow(occupant);
+            await deleteAssignmentRow(mine);
+            await upsertAssignment(occupant.employee_id, date, mine.route_id, shortTime(myRoute.end_max), false);
+          } else {
+            await deleteAssignmentRow(occupant);
+            if (mine && mine.route_id !== routeId) await deleteAssignmentRow(mine);
+          }
+        }
+      } else if (mine && mine.route_id !== routeId){
+        await deleteAssignmentRow(mine);
+      }
+      await upsertAssignment(empId, date, routeId, timeVal, manual);
+      await deleteOffRow(offAt(empId, date));
+    }
+    closeModal();
+    editing = null;
+    await loadRosterData();
+    renderRoster();
+  } catch (err) {
+    btn.disabled = false; btn.textContent = "保存する";
+    showErr("保存に失敗しました：" + (err.message || err));
+  }
+}
+
+/* ========= 日タップ編集 ========= */
+let dayEditing = null;
+function openDayEditor(date){
+  const p = parseDateStr(date);
+  dayEditing = { date: date };
+  let rows = "";
+  state.routes.forEach((r) => {
+    const asg = assignmentAt(date, r.id);
+    const capable = state.employees.filter((e) => canDrive(e.id, r.id));
+    const others = state.employees.filter((e) => !canDrive(e.id, r.id));
+    let opts = '<option value="">未配置</option>';
+    capable.forEach((e) => { opts += '<option value="' + e.id + '"' + (asg && asg.employee_id === e.id ? " selected" : "") + ">" + esc(displayName(e)) + "</option>"; });
+    others.forEach((e) => { opts += '<option value="' + e.id + '"' + (asg && asg.employee_id === e.id ? " selected" : "") + ">⚠ " + esc(displayName(e)) + "</option>"; });
+    rows += '<div class="day-route"><div class="rn">' + esc(r.name)
+      + ' <span class="note">' + shortTime(r.end_min) + "〜" + shortTime(r.end_max) + "</span></div>"
+      + '<div class="row" style="margin:0;"><select data-route="' + r.id + '">' + opts + "</select>"
+      + '<input type="time" data-time="' + r.id + '" value="' + (asg && asg.end_time ? shortTime(asg.end_time) : shortTime(r.end_max)) + '"></div></div>';
+  });
+  const offs = state.allOffs.filter((o) => o.date === date);
+  let offHtml = "";
+  if (offs.length){
+    offHtml = '<h4 style="margin:14px 0 4px;">この日の希望休・年休</h4>';
+    offs.forEach((o) => {
+      const e = empById(o.employee_id);
+      offHtml += '<div class="off-row"><span>' + esc(e ? displayName(e) : "?") + "：" + (o.kind === "kibou" ? "希望休" : "年休")
+        + '</span><button class="mini" data-deloff="' + o.id + '">解除</button></div>';
+    });
+  }
+  openModal(
+    "<h3>その日の編集　" + p.m + "/" + p.d + "（" + weekdayJa(date) + "）</h3>"
+    + rows + offHtml
+    + '<p class="note" id="dayMsg"></p>'
+    + '<button class="primary" id="daySave">保存する</button>'
+    + '<button class="ghost" id="dayCancel" style="margin-top:8px;">キャンセル</button>'
+  );
+  $("dayCancel").addEventListener("click", closeModal);
+  document.querySelectorAll("#modalRoot [data-deloff]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        const { error } = await sb.from("off_requests").delete().eq("id", Number(b.dataset.deloff));
+        if (error) throw error;
+        await loadRosterData();
+        renderRoster();
+        openDayEditor(date);
+      } catch (err) { showErr("解除に失敗しました：" + (err.message || err)); }
+    });
+  });
+  $("daySave").addEventListener("click", saveDayEdit);
+}
+async function saveDayEdit(){
+  if (!dayEditing) return;
+  const date = dayEditing.date;
+  const btn = $("daySave");
+  const picks = [];
+  const seen = {};
+  let dupName = null;
+  document.querySelectorAll("#modalRoot select[data-route]").forEach((sel) => {
+    const routeId = Number(sel.dataset.route);
+    const empId = sel.value ? Number(sel.value) : null;
+    const timeEl = document.querySelector('#modalRoot input[data-time="' + routeId + '"]');
+    if (empId){
+      if (seen[empId]) dupName = (empById(empId) || {}).name || "";
+      seen[empId] = true;
+      picks.push({ routeId: routeId, empId: empId, time: timeEl.value });
+    }
+  });
+  if (dupName){
+    $("dayMsg").textContent = dupName + " さんが複数のコースに選ばれています。";
+    return;
+  }
+  btn.disabled = true; btn.textContent = "保存中…";
+  try {
+    const { error: delErr } = await sb.from("assignments").delete().eq("date", date);
+    if (delErr) throw delErr;
+    for (const pk of picks){
+      const r = routeById(pk.routeId);
+      const et = pk.time || shortTime(r.end_max);
+      const { error } = await sb.from("assignments").insert({
+        period_start: periodStartOf(date), date: date, route_id: pk.routeId,
+        employee_id: pk.empId, end_time: et, end_time_manual: et !== shortTime(r.end_max),
+      });
+      if (error) throw error;
+      await deleteOffRow(offAt(pk.empId, date));
+    }
+    closeModal();
+    dayEditing = null;
+    await loadRosterData();
+    renderRoster();
+  } catch (err) {
+    btn.disabled = false; btn.textContent = "保存する";
+    $("dayMsg").textContent = "保存に失敗しました：" + (err.message || err);
+  }
+}
+
+/* ========= v2：計画時間・自動作成・チェック・前に戻る・CSV ========= */
+
+/* ---- 計画労働時間 ---- */
+function openPlanDialog(){
+  const ps = state.periodStart;
+  const p = parseDateStr(ps);
+  const cur = state.plans[ps];
+  openModal(
+    "<h3>計画労働時間の設定</h3>"
+    + '<p class="note">期間：' + p.y + "年" + p.m + "月16日 〜 " + periodEndOf(ps) + "</p>"
+    + '<p class="note">現在：' + (cur != null ? fmtHM(cur) : "未設定") + "</p>"
+    + '<div class="row"><span>計画時間</span><input type="number" id="planHours" min="0" step="0.5" value="' + (cur != null ? String(cur / 60) : "") + '"><span>時間</span></div>'
+    + '<p class="note" id="planMsg"></p>'
+    + '<button class="primary" id="planSave">保存する</button>'
+    + (cur != null ? '<button class="danger" id="planClear" style="margin-top:8px;">未設定に戻す</button>' : "")
+    + '<button class="ghost" id="planCancel" style="margin-top:8px;">キャンセル</button>'
+  );
+  $("planCancel").addEventListener("click", closeModal);
+  $("planSave").addEventListener("click", async () => {
+    const v = $("planHours").value;
+    if (v === "" || isNaN(Number(v)) || Number(v) < 0){
+      $("planMsg").textContent = "時間を入力してください（例：189）。";
+      return;
+    }
+    const btn = $("planSave");
+    btn.disabled = true; btn.textContent = "保存中…";
+    try {
+      const minutes = Math.round(Number(v) * 60);
+      const { error } = await sb.from("period_plans")
+        .upsert({ period_start: ps, planned_minutes: minutes }, { onConflict: "period_start" });
+      if (error) throw error;
+      state.plans[ps] = minutes;
+      closeModal();
+      renderRoster();
+    } catch (err) {
+      btn.disabled = false; btn.textContent = "保存する";
+      $("planMsg").textContent = "保存に失敗しました：" + (err.message || err);
+    }
+  });
+  const clr = $("planClear");
+  if (clr) clr.addEventListener("click", async () => {
+    try {
+      const { error } = await sb.from("period_plans").delete().eq("period_start", ps);
+      if (error) throw error;
+      delete state.plans[ps];
+      closeModal();
+      renderRoster();
+    } catch (err) {
+      $("planMsg").textContent = "削除に失敗しました：" + (err.message || err);
+    }
+  });
+}
+
+/* ---- 版（前に戻る用）の保存 ---- */
+async function saveVersion(ps){
+  const rows = state.allAssignments.filter((a) => a.period_start === ps)
+    .map((a) => ({
+      date: a.date, route_id: a.route_id, employee_id: a.employee_id,
+      end_time: a.end_time, end_time_manual: !!a.end_time_manual,
+    }));
+  const { error } = await sb.from("schedule_versions").insert({ period_start: ps, snapshot: rows });
+  if (error) throw error;
+  // 期間ごとに新しい順に最大5件まで（古いものを削除）
+  const { data, error: e2 } = await sb.from("schedule_versions")
+    .select("id").eq("period_start", ps).order("id", { ascending: false });
+  if (!e2 && data && data.length > 5){
+    const oldIds = data.slice(5).map((v) => v.id);
+    await sb.from("schedule_versions").delete().in("id", oldIds);
+  }
+}
+
+/* ---- 自動作成 ---- */
+function applyEndTimeRules(rows, ps){
+  const byEmp = {};
+  rows.forEach((r) => { (byEmp[r.employee_id] = byEmp[r.employee_id] || []).push(r); });
+  function totalOf(empId){
+    return (byEmp[empId] || []).reduce((s, r) => s + workMinutes(r.end_time), 0);
+  }
+  // 牟岐西（4）・牟岐東（5）：毎日どちらか一方の担当者を 18:00（end_min）に固定。
+  // その時点の単月合計が大きい方を優先する。
+  const dates = [...new Set(rows.map((r) => r.date))].sort();
+  dates.forEach((d) => {
+    const w = rows.find((r) => r.date === d && r.route_id === 4);
+    const e = rows.find((r) => r.date === d && r.route_id === 5);
+    let target = null;
+    if (w && e) target = totalOf(w.employee_id) >= totalOf(e.employee_id) ? w : e;
+    else target = w || e;
+    if (target){
+      const rt = routeById(target.route_id);
+      if (rt) target.end_time = shortTime(rt.end_min);
+    }
+  });
+  // 計画がある期間：単月合計が計画を超える人の退勤を5分刻みで早める（相生は対象外、下限は end_min）
+  const plan = state.plans[ps];
+  if (plan == null) return;
+  Object.keys(byEmp).forEach((empId) => {
+    let excess = totalOf(Number(empId)) - plan;
+    if (excess <= 0) return;
+    const mine = byEmp[empId].slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    for (const r of mine){
+      if (excess <= 0) break;
+      if (r.route_id === 2) continue; // 相生は常に17:50固定・調整対象外
+      const rt = routeById(r.route_id);
+      if (!rt) continue;
+      const floor = timeToMin(rt.end_min);
+      let cur = timeToMin(r.end_time);
+      while (excess > 0 && cur > floor){ cur -= 5; excess -= 5; }
+      r.end_time = pad2(Math.floor(cur / 60)) + ":" + pad2(cur % 60);
+    }
+  });
+}
+async function runAutoCreate(){
+  const ps = state.periodStart;
+  const choice = await showChoiceDialog(
+    "現在の勤務表を「版」として保存してから、この期間の勤務表を作り直します。よろしいですか？",
+    [
+      { key: "ok", label: "保存して自動作成", cls: "primary" },
+      { key: "cancel", label: "キャンセル", cls: "ghost" },
+    ]);
+  if (choice !== "ok") return;
+  const btn = $("btnAuto");
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = "作成中…";
+  try {
+    await saveVersion(ps);
+    const dates = periodDates(ps);
+    const regulars = state.employees.filter((e) => !e.is_support);
+    const offSet = new Set(
+      state.allOffs.filter((o) => periodStartOf(o.date) === ps)
+        .map((o) => o.employee_id + "|" + o.date));
+    const counts = {};
+    regulars.forEach((e) => { counts[e.id] = 0; });
+    const rows = [];
+    dates.forEach((d) => {
+      const usedToday = new Set();
+      state.routes.forEach((r) => {
+        const cands = regulars.filter((e) =>
+          canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id));
+        if (!cands.length) return; // 埋まらない路線は未配置のまま
+        cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
+        const pick = cands[0];
+        usedToday.add(pick.id);
+        counts[pick.id]++;
+        rows.push({
+          period_start: ps, date: d, route_id: r.id, employee_id: pick.id,
+          end_time: shortTime(r.end_max), end_time_manual: false,
+        });
+      });
+    });
+    applyEndTimeRules(rows, ps);
+    const { error: delErr } = await sb.from("assignments").delete().eq("period_start", ps);
+    if (delErr) throw delErr;
+    if (rows.length){
+      const { error: insErr } = await sb.from("assignments").insert(rows);
+      if (insErr) throw insErr;
+    }
+    await loadRosterData();
+    renderRoster();
+    btn.disabled = false; btn.textContent = orig;
+    await showChoiceDialog(
+      "自動作成が終わりました。未配置が残っていないか「チェック」で確認できます。",
+      [{ key: "ok", label: "OK", cls: "primary" }]);
+  } catch (err) {
+    showErr("自動作成に失敗しました：" + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = orig;
+  }
+}
+
+/* ---- チェック ---- */
+function suggestFor(date, routeId, excludeEmpId){
+  const ps = state.periodStart;
+  const regulars = state.employees.filter((e) => !e.is_support);
+  const counts = {};
+  regulars.forEach((e) => {
+    counts[e.id] = state.allAssignments.filter((a) => a.period_start === ps && a.employee_id === e.id).length;
+  });
+  const cands = regulars.filter((e) =>
+    e.id !== excludeEmpId && canDrive(e.id, routeId) && !offAt(e.id, date) && !assignmentOf(e.id, date));
+  cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
+  return cands[0] || null;
+}
+function openCheck(){
+  const ps = state.periodStart;
+  const dates = periodDates(ps);
+  const issues = [];
+  dates.forEach((d) => {
+    const p = parseDateStr(d);
+    state.routes.forEach((r) => {
+      const asg = assignmentAt(d, r.id);
+      const label = p.m + "/" + p.d + "（" + weekdayJa(d) + "） " + r.name;
+      if (!asg){
+        const s = suggestFor(d, r.id, null);
+        issues.push({ date: d, routeId: r.id, label: label, text: "未配置です", sug: s ? s.id : null, sugName: s ? s.name : null });
+      } else {
+        const e = empById(asg.employee_id);
+        const off = e ? offAt(e.id, d) : null;
+        if (e && !canDrive(e.id, r.id)){
+          const s = suggestFor(d, r.id, e.id);
+          issues.push({ date: d, routeId: r.id, label: label, text: e.name + " さんは担当できない路線です", sug: s ? s.id : null, sugName: s ? s.name : null });
+        } else if (e && off){
+          const s = suggestFor(d, r.id, e.id);
+          issues.push({ date: d, routeId: r.id, label: label, text: e.name + " さんは" + (off.kind === "kibou" ? "希望休" : "年休") + "の日です", sug: s ? s.id : null, sugName: s ? s.name : null });
+        }
+      }
+    });
+  });
+  let html = "<h3>チェック結果</h3>";
+  if (!issues.length){
+    html += '<p class="note">問題は見つかりませんでした。</p>';
+  } else {
+    html += '<p class="note">' + issues.length + " 件の問題が見つかりました。</p>";
+    issues.forEach((it, i) => {
+      html += '<div class="issue"><div class="ttl2">' + esc(it.label) + "</div><div>" + esc(it.text) + "</div>"
+        + (it.sugName
+          ? '<div class="sg">提案：' + esc(it.sugName) + ' さんなら入れます</div>'
+            + '<button class="mini" style="margin:6px 0 0;" data-fix="' + i + '">' + esc(it.sugName) + " さんを割り当てる</button>"
+          : '<div class="sg">提案：その日に空いていて担当できる正社員がいません</div>')
+        + "</div>";
+    });
+  }
+  html += '<button class="ghost" id="chkClose" style="margin-top:8px;">閉じる</button>';
+  openModal(html);
+  $("chkClose").addEventListener("click", closeModal);
+  document.querySelectorAll("#modalRoot [data-fix]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const it = issues[Number(b.dataset.fix)];
+      b.disabled = true; b.textContent = "処理中…";
+      try {
+        const r = routeById(it.routeId);
+        await upsertAssignment(it.sug, it.date, it.routeId, shortTime(r.end_max), false);
+        await loadRosterData();
+        renderRoster();
+        openCheck();
+      } catch (err) {
+        closeModal();
+        showErr("割当に失敗しました：" + (err.message || err));
+      }
+    });
+  });
+}
+
+/* ---- 前に戻る ---- */
+async function openVersions(){
+  const ps = state.periodStart;
+  openModal('<h3>前に戻る</h3><p class="note">読み込み中…</p>');
+  try {
+    const { data, error } = await sb.from("schedule_versions")
+      .select("*").eq("period_start", ps).order("id", { ascending: false });
+    if (error) throw error;
+    let html = "<h3>前に戻る（保存された版）</h3>";
+    if (!data.length){
+      html += '<p class="note">この期間の版はまだありません。自動作成を実行すると、その時点の表が版として保存されます。</p>';
+    }
+    data.forEach((v) => {
+      const cnt = Array.isArray(v.snapshot) ? v.snapshot.length : 0;
+      html += '<div class="ver-row"><span>' + esc(new Date(v.created_at).toLocaleString("ja-JP"))
+        + "（割当 " + cnt + ' 件）</span><button class="mini" data-ver="' + v.id + '">この版に戻す</button></div>';
+    });
+    html += '<button class="ghost" id="verClose" style="margin-top:10px;">閉じる</button>';
+    openModal(html);
+    $("verClose").addEventListener("click", closeModal);
+    document.querySelectorAll("#modalRoot [data-ver]").forEach((b) => {
+      b.addEventListener("click", () => {
+        restoreVersion(data.find((v) => v.id === Number(b.dataset.ver)));
+      });
+    });
+  } catch (err) {
+    closeModal();
+    showErr("版の取得に失敗しました：" + (err.message || err));
+  }
+}
+async function restoreVersion(v){
+  if (!v) return;
+  const ps = state.periodStart;
+  const choice = await showChoiceDialog(
+    "現在の勤務表を新しい版として保存してから、選んだ版（" + new Date(v.created_at).toLocaleString("ja-JP") + "）に戻します。よろしいですか？",
+    [
+      { key: "ok", label: "戻す", cls: "primary" },
+      { key: "cancel", label: "キャンセル", cls: "ghost" },
+    ]);
+  if (choice !== "ok") return;
+  try {
+    await saveVersion(ps);
+    const { error: delErr } = await sb.from("assignments").delete().eq("period_start", ps);
+    if (delErr) throw delErr;
+    const snap = Array.isArray(v.snapshot) ? v.snapshot : [];
+    if (snap.length){
+      const rows = snap.map((s) => ({
+        period_start: ps, date: s.date, route_id: s.route_id, employee_id: s.employee_id,
+        end_time: s.end_time, end_time_manual: !!s.end_time_manual,
+      }));
+      const { error: insErr } = await sb.from("assignments").insert(rows);
+      if (insErr) throw insErr;
+    }
+    closeModal();
+    await loadRosterData();
+    renderRoster();
+  } catch (err) {
+    showErr("復元に失敗しました：" + (err.message || err));
+  }
+}
+
+/* ---- CSV ---- */
+function downloadCsv(){
+  const ps = state.periodStart;
+  const dates = periodDates(ps);
+  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  function q(s){ return '"' + String(s).replace(/"/g, '""') + '"'; }
+  const head = ["名前"].concat(dates.map((d) => {
+    const p = parseDateStr(d);
+    return p.m + "/" + p.d + "(" + weekdayJa(d) + ")";
+  }));
+  const lines = [head.map(q).join(",")];
+  ordered.forEach((e) => {
+    const cells = [displayName(e)];
+    dates.forEach((d) => {
+      const off = offAt(e.id, d);
+      const asg = assignmentOf(e.id, d);
+      if (off && off.kind === "kibou") cells.push("◎");
+      else if (off && off.kind === "nenkyu") cells.push("年休");
+      else if (asg){
+        const r = routeById(asg.route_id);
+        const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
+        cells.push((r ? r.name : "?") + (et ? " " + et : ""));
+      } else cells.push("○");
+    });
+    lines.push(cells.map(q).join(","));
+  });
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "勤務表_" + ps + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+
+/* ========= v3：チャット・業務連絡 ========= */
+const chatState = {
+  kind: "chat", room: "shift", view: "messages",
+  messages: [], pendingImages: [],
+};
+const calState = {
+  periodStart: addMonths(periodStartOf(dateToStr(new Date())), 1),
+  staged: new Set(), saved: new Set(), all: [], loaded: false,
+};
+state.unread = { shift: 0, zatsudan: 0, gyomu: 0 };
+const CHAT_ROOMS = [
+  { id: "shift", label: "シフト相談" },
+  { id: "zatsudan", label: "雑談" },
+];
+
+function setTileBadge(id, n){
+  const el = $(id);
+  if (!el) return;
+  el.classList.toggle("hidden", !n);
+  el.textContent = n ? "全員宛て" + n + "件" : "";
+}
+async function refreshBadges(){
+  if (!state.user || !sb) return;
+  try {
+    const [bc, rd] = await Promise.all([
+      sb.from("chat_messages").select("id,room").eq("is_broadcast", true).neq("author_id", state.user.id),
+      sb.from("broadcast_reads").select("message_id").eq("employee_id", state.user.id),
+    ]);
+    if (bc.error || rd.error) return;
+    const readSet = new Set((rd.data || []).map((r) => r.message_id));
+    const counts = { shift: 0, zatsudan: 0, gyomu: 0 };
+    (bc.data || []).forEach((m) => {
+      if (!readSet.has(m.id) && counts[m.room] != null) counts[m.room]++;
+    });
+    state.unread = counts;
+    setTileBadge("badgeChat", counts.shift + counts.zatsudan);
+    setTileBadge("badgeNotice", counts.gyomu);
+    if (state.user && !$("scrChat").classList.contains("hidden")) renderRoomTabs();
+  } catch (e) { /* バッジ更新の失敗は無視 */ }
+}
+async function markReads(room){
+  if (!state.user) return;
+  try {
+    const { data, error } = await sb.from("chat_messages").select("id")
+      .eq("room", room).eq("is_broadcast", true).neq("author_id", state.user.id);
+    if (error || !data || !data.length) return;
+    const { data: rd } = await sb.from("broadcast_reads")
+      .select("message_id").eq("employee_id", state.user.id);
+    const readSet = new Set((rd || []).map((r) => r.message_id));
+    const rows = data.filter((m) => !readSet.has(m.id))
+      .map((m) => ({ message_id: m.id, employee_id: state.user.id }));
+    if (rows.length){
+      await sb.from("broadcast_reads").upsert(rows, { onConflict: "message_id,employee_id" });
+    }
+  } catch (e) { /* 既読記録の失敗は無視 */ }
+}
+
+function renderRoomTabs(){
+  const wrap = $("roomTabs");
+  wrap.innerHTML = "";
+  const rooms = chatState.kind === "chat" ? CHAT_ROOMS : [{ id: "gyomu", label: "業務連絡" }];
+  rooms.forEach((r) => {
+    const b = document.createElement("button");
+    b.className = "cbtn" + (chatState.room === r.id ? " on" : "");
+    const n = state.unread[r.id] || 0;
+    b.innerHTML = esc(r.label) + (n ? ' <span class="rbadge">全員宛て' + n + "件</span>" : "");
+    b.addEventListener("click", () => { if (chatState.room !== r.id) switchRoom(r.id); });
+    wrap.appendChild(b);
+  });
+  const isShift = chatState.kind === "chat" && chatState.room === "shift";
+  $("shiftViewTabs").classList.toggle("hidden", !isShift);
+  $("btnViewMsg").classList.toggle("on", chatState.view === "messages");
+  $("btnViewCal").classList.toggle("on", chatState.view === "calendar");
+}
+function applyChatView(){
+  $("chatMsgView").classList.toggle("hidden", chatState.view !== "messages");
+  $("chatCalView").classList.toggle("hidden", chatState.view !== "calendar");
+}
+function openChat(kind){
+  chatState.kind = kind;
+  chatState.view = "messages";
+  chatState.room = kind === "chat" ? "shift" : "gyomu";
+  chatState.pendingImages = [];
+  renderImgPreview();
+  $("chatInput").value = "";
+  $("filterMsg").textContent = "";
+  $("chkBroadcast").checked = false;
+  $("chatTitle").textContent = kind === "chat" ? "チャット" : "業務連絡";
+  applyChatView();
+  renderRoomTabs();
+  show("scrChat");
+  loadRoom(chatState.room).catch((err) =>
+    showErr("投稿の取得に失敗しました：" + (err.message || err)));
+}
+function switchRoom(room){
+  chatState.room = room;
+  chatState.view = "messages";
+  applyChatView();
+  renderRoomTabs();
+  loadRoom(room).catch((err) =>
+    showErr("投稿の取得に失敗しました：" + (err.message || err)));
+}
+function switchChatView(view){
+  chatState.view = view;
+  applyChatView();
+  renderRoomTabs();
+  if (view === "calendar"){
+    loadCalendar().catch((err) =>
+      showErr("希望休の取得に失敗しました：" + (err.message || err)));
+  }
+}
+async function loadRoom(room){
+  const { data, error } = await sb.from("chat_messages").select("*")
+    .eq("room", room).order("created_at", { ascending: true }).limit(500);
+  if (error) throw error;
+  chatState.messages = data || [];
+  await markReads(room);
+  renderRoomTabs();
+  renderTimeline();
+  refreshBadges();
+}
+
+/* ---- タイムライン ---- */
+function fmtMsgTime(iso){
+  const d = new Date(iso);
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+function buildMsgEl(m){
+  const own = state.user && m.author_id === state.user.id;
+  const row = document.createElement("div");
+  row.className = "msg-row " + (own ? "own" : "other");
+  const au = empById(m.author_id);
+  let inner = "";
+  if (!own) inner += '<div class="msg-name">' + esc(au ? displayName(au) : "?") + "</div>";
+  inner += '<div class="bubble' + (m.is_broadcast ? " broadcast" : "") + '">'
+    + (m.is_broadcast ? '<span class="bc-badge">全員</span>' : "")
+    + (m.body ? "<span>" + esc(m.body).replace(/\n/g, "<br>") + "</span>" : "");
+  const imgs = Array.isArray(m.images) ? m.images : [];
+  if (imgs.length){
+    inner += '<div class="msg-imgs">';
+    imgs.forEach((src) => { inner += '<img alt="写真" src="' + src + '">'; });
+    inner += "</div>";
+  }
+  inner += "</div>";
+  inner += '<div class="msg-time">' + fmtMsgTime(m.created_at) + "</div>";
+  row.innerHTML = inner;
+  row.querySelectorAll(".msg-imgs img").forEach((im) => {
+    im.addEventListener("click", () => {
+      openModal('<img src="' + im.src + '" style="width:100%; border-radius:10px;" alt="写真">'
+        + '<button class="ghost" id="imgClose" style="margin-top:10px;">閉じる</button>');
+      $("imgClose").addEventListener("click", closeModal);
+    });
+  });
+  attachLongPress(row, m);
+  return row;
+}
+function renderTimeline(){
+  const tl = $("timeline");
+  tl.innerHTML = "";
+  const msgs = chatState.messages;
+  const pin = $("pinnedArea");
+  pin.innerHTML = "";
+  const bcs = msgs.filter((m) => m.is_broadcast);
+  if (bcs.length){
+    const box = document.createElement("div");
+    box.className = "pinned";
+    box.innerHTML = '<div class="pinned-ttl">📌 全員への発信</div>';
+    bcs.forEach((m) => box.appendChild(buildMsgEl(m)));
+    pin.appendChild(box);
+  }
+  if (!msgs.length){
+    tl.innerHTML = '<p class="note" style="text-align:center;">まだ投稿がありません。</p>';
+    return;
+  }
+  let lastDay = "";
+  msgs.forEach((m) => {
+    const d = new Date(m.created_at);
+    const day = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+    if (day !== lastDay){
+      lastDay = day;
+      const sep = document.createElement("div");
+      sep.className = "day-sep";
+      sep.textContent = (d.getMonth() + 1) + "/" + d.getDate()
+        + "（" + ["日", "月", "火", "水", "木", "金", "土"][d.getDay()] + "）";
+      tl.appendChild(sep);
+    }
+    tl.appendChild(buildMsgEl(m));
+  });
+  requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+}
+
+/* ---- 長押し削除 ---- */
+function attachLongPress(el, m){
+  let timer = null, fired = false, sx = 0, sy = 0;
+  el.addEventListener("pointerdown", (ev) => {
+    sx = ev.clientX; sy = ev.clientY; fired = false;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { fired = true; onLongPressMsg(m); }, 500);
+  });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((t) =>
+    el.addEventListener(t, () => { if (timer) clearTimeout(timer); }));
+  el.addEventListener("pointermove", (ev) => {
+    if (Math.abs(ev.clientX - sx) > 10 || Math.abs(ev.clientY - sy) > 10){
+      if (timer) clearTimeout(timer);
+    }
+  });
+  el.addEventListener("contextmenu", (ev) => { ev.preventDefault(); onLongPressMsg(m); });
+  el.addEventListener("click", (ev) => {
+    if (fired){ ev.preventDefault(); ev.stopPropagation(); fired = false; }
+  }, true);
+}
+async function onLongPressMsg(m){
+  if (!state.user || m.author_id !== state.user.id){
+    await showChoiceDialog("自分の投稿だけ削除できます。",
+      [{ key: "ok", label: "OK", cls: "primary" }]);
+    return;
+  }
+  const menu = await showChoiceDialog("この投稿への操作", [
+    { key: "del", label: "削除する", cls: "danger" },
+    { key: "cancel", label: "キャンセル", cls: "ghost" },
+  ]);
+  if (menu !== "del") return;
+  const conf = await showChoiceDialog("この投稿を削除しますか？（全員の画面から消えます）", [
+    { key: "ok", label: "削除する", cls: "danger" },
+    { key: "cancel", label: "やめる", cls: "ghost" },
+  ]);
+  if (conf !== "ok") return;
+  try {
+    const { error } = await sb.from("chat_messages").delete().eq("id", m.id);
+    if (error) throw error;
+    await loadRoom(chatState.room);
+  } catch (err) {
+    showErr("削除に失敗しました：" + (err.message || err));
+  }
+}
+
+/* ---- 投稿フィルタ ---- */
+const ABUSE_WORDS = ["死ね", "殺す", "殺して", "バカ", "馬鹿", "アホ", "あほ", "クズ", "カス",
+  "うざい", "ウザい", "消えろ", "キモい", "きもい", "ブス", "デブ", "ハゲ", "池沼", "氏ね", "タヒね"];
+function checkPostFilter(body){
+  if (!body) return null;
+  if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/.test(body))
+    return "メールアドレスらしき内容が含まれているため投稿できません。";
+  // 伝票番号（4-4-4桁）は許可するため、一時的に取り除いてから判定する
+  // ※カード番号（4-4-4-4桁）の一部として含まれる場合は取り除かない
+  const t = body.replace(/(^|[^\d-])\d{4}-\d{4}-\d{4}(?![\d-])/g, "$1 ");
+  if (/\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}/.test(t) || /\d{15,16}/.test(t))
+    return "クレジットカード番号らしき内容が含まれているため投稿できません。";
+  if (/(^|[^\d])\d{12}([^\d]|$)/.test(t))
+    return "マイナンバーらしき数字が含まれているため投稿できません。";
+  if (/0\d{1,4}[- ]\d{1,4}[- ]\d{4}/.test(t) || /(^|[^\d])0\d{9,10}([^\d]|$)/.test(t))
+    return "電話番号らしき内容が含まれているため投稿できません。";
+  if (/(都|道|府|県)[^\s、。]{1,12}(市|区|町|村)/.test(t) || /\d+丁目/.test(t) || /\d+番地/.test(t))
+    return "住所らしき内容が含まれているため投稿できません。";
+  for (const w of ABUSE_WORDS){
+    if (t.includes(w)) return "不適切な表現が含まれているため投稿できません。";
+  }
+  return null;
+}
+
+/* ---- 写真添付・送信 ---- */
+function processImageFile(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1280;
+        let w = img.width, h = img.height;
+        if (Math.max(w, h) > max){
+          const s = max / Math.max(w, h);
+          w = Math.round(w * s); h = Math.round(h * s);
+        }
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+function renderImgPreview(){
+  const pv = $("imgPreview");
+  pv.innerHTML = "";
+  chatState.pendingImages.forEach((src, i) => {
+    const d = document.createElement("div");
+    d.className = "pv";
+    d.innerHTML = '<img src="' + src + '" alt="添付写真"><button type="button" aria-label="取り消し">×</button>';
+    d.querySelector("button").addEventListener("click", () => {
+      chatState.pendingImages.splice(i, 1);
+      renderImgPreview();
+    });
+    pv.appendChild(d);
+  });
+}
+async function onPhotoFiles(files){
+  const list = Array.from(files || []);
+  for (const f of list){
+    if (chatState.pendingImages.length >= 3){
+      $("filterMsg").textContent = "写真は最大3枚までです。";
+      break;
+    }
+    try {
+      chatState.pendingImages.push(await processImageFile(f));
+    } catch (e) {
+      $("filterMsg").textContent = "写真の読み込みに失敗しました。";
+    }
+  }
+  renderImgPreview();
+}
+async function sendMessage(){
+  const body = $("chatInput").value.trim();
+  const imgs = chatState.pendingImages.slice();
+  const reason = checkPostFilter(body);
+  if (reason){ $("filterMsg").textContent = reason; return; }
+  if (!body && !imgs.length){
+    $("filterMsg").textContent = "本文か写真を入れてください。";
+    return;
+  }
+  $("filterMsg").textContent = "";
+  const btn = $("btnSend");
+  btn.disabled = true; btn.textContent = "送信中…";
+  try {
+    const { error } = await sb.from("chat_messages").insert({
+      room: chatState.room, author_id: state.user.id, body: body,
+      is_broadcast: $("chkBroadcast").checked, images: imgs,
+    });
+    if (error) throw error;
+    $("chatInput").value = "";
+    chatState.pendingImages = [];
+    renderImgPreview();
+    $("chkBroadcast").checked = false;
+    await loadRoom(chatState.room);
+  } catch (err) {
+    showErr("投稿に失敗しました：" + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = "送信";
+  }
+}
+
+/* ---- 希望休カレンダー ---- */
+async function loadCalendar(){
+  const ps = calState.periodStart;
+  const dates = periodDates(ps);
+  const { data, error } = await sb.from("off_requests").select("*")
+    .eq("kind", "kibou")
+    .gte("date", dates[0]).lte("date", dates[dates.length - 1]).order("date");
+  if (error) throw error;
+  calState.all = data || [];
+  const mine = calState.all.filter((o) => o.employee_id === state.user.id).map((o) => o.date);
+  calState.saved = new Set(mine);
+  calState.staged = new Set(mine);
+  calState.loaded = true;
+  $("calMsg").textContent = "";
+  renderCalendar();
+}
+function calChanged(){
+  if (calState.staged.size !== calState.saved.size) return true;
+  for (const d of calState.staged) if (!calState.saved.has(d)) return true;
+  return false;
+}
+function renderCalendar(){
+  const ps = calState.periodStart;
+  const dates = periodDates(ps);
+  const p0 = parseDateStr(dates[0]);
+  const p1 = parseDateStr(dates[dates.length - 1]);
+  $("calPeriodLabel").textContent = p0.y + "年" + p0.m + "月16日〜" + p1.m + "月" + p1.d + "日";
+  let html = "";
+  ["日", "月", "火", "水", "木", "金", "土"].forEach((w) => {
+    html += '<div class="cal-head">' + w + "</div>";
+  });
+  const firstWd = new Date(p0.y, p0.m - 1, p0.d).getDay();
+  for (let i = 0; i < firstWd; i++) html += '<div class="cal-cell empty"></div>';
+  dates.forEach((d) => {
+    const p = parseDateStr(d);
+    const staged = calState.staged.has(d);
+    const saved = calState.saved.has(d);
+    const others = calState.all.filter((o) => o.date === d && o.employee_id !== state.user.id);
+    let cls = "cal-cell";
+    if (staged) cls += " staged";
+    if (!staged && saved) cls += " removed";
+    html += '<div class="' + cls + '" data-caldate="' + d + '"><span class="dnum">' + p.d + "</span>"
+      + (staged && !saved ? '<span class="mark">未登録</span>' : "")
+      + (!staged && saved ? '<span class="delmark">削除予定</span>' : "")
+      + (others.length ? '<span class="others">他' + others.length + "人</span>" : "")
+      + "</div>";
+  });
+  const grid = $("calGrid");
+  grid.innerHTML = html;
+  grid.querySelectorAll("[data-caldate]").forEach((c) => {
+    c.addEventListener("click", () => {
+      const d = c.dataset.caldate;
+      if (calState.staged.has(d)) calState.staged.delete(d);
+      else calState.staged.add(d);
+      $("calMsg").textContent = "";
+      renderCalendar();
+    });
+  });
+  const btn = $("btnCalReflect");
+  const changed = calChanged();
+  btn.disabled = !changed;
+  btn.style.opacity = changed ? "1" : ".5";
+  btn.textContent = "勤務表に反映する（選択 " + calState.staged.size + "日）";
+  // みんなの希望休（自分の分は仮選択の内容で表示）
+  const eff = {};
+  calState.all.forEach((o) => {
+    if (o.employee_id === state.user.id) return;
+    const e = empById(o.employee_id);
+    (eff[o.date] = eff[o.date] || []).push({ name: e ? e.name : "?", pending: false });
+  });
+  calState.staged.forEach((d) => {
+    (eff[d] = eff[d] || []).push({ name: state.user.name, pending: !calState.saved.has(d) });
+  });
+  const keys = Object.keys(eff).sort();
+  let listHtml = "";
+  if (!keys.length) listHtml = '<p class="note">この期間の希望休はまだありません。</p>';
+  keys.forEach((d) => {
+    const p = parseDateStr(d);
+    listHtml += '<div class="off-row"><span>' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span><span>"
+      + eff[d].map((x) => esc(x.name) + (x.pending ? "（未登録）" : "")).join("、")
+      + "</span></div>";
+  });
+  $("calList").innerHTML = listHtml;
+}
+async function reflectCalendar(){
+  const btn = $("btnCalReflect");
+  btn.disabled = true; btn.textContent = "反映中…";
+  try {
+    const ps = calState.periodStart;
+    const dates = periodDates(ps);
+    const del = await sb.from("off_requests").delete()
+      .eq("employee_id", state.user.id).eq("kind", "kibou")
+      .gte("date", dates[0]).lte("date", dates[dates.length - 1]);
+    if (del.error) throw del.error;
+    if (calState.staged.size){
+      const rows = [...calState.staged].map((d) => ({ employee_id: state.user.id, date: d, kind: "kibou" }));
+      const ins = await sb.from("off_requests").insert(rows);
+      if (ins.error) throw ins.error;
+    }
+    await loadRosterData();
+    await loadCalendar();
+    $("calMsg").textContent = "登録しました。";
+  } catch (err) {
+    showErr("反映に失敗しました：" + (err.message || err));
+    btn.disabled = false;
+    renderCalendar();
+  }
+}
+
+/* ========= Q&A（v4） ========= */
+const FAQ_SEED = [["サイズ・重さ", "送れる荷物のサイズと重さの上限は？", "一般的な宅配便では、3辺合計160cm以内・重さ25kgまでが目安です。これを超える荷物は大型扱いになる場合があります。（試作用の目安です）"], ["クール", "冷蔵と冷凍の温度帯はどう違う？", "冷蔵はおよそ0〜10℃、冷凍は−15℃以下が目安です。クール便は保冷しながら運ぶ仕組みのため、発送前に中身を十分に冷やしておく（予冷）する必要があります。"], ["クール", "常温・冷蔵・冷凍の違いは？", "常温は通常の荷物として扱います。冷蔵・冷凍はクール扱いとなり、温度帯に合った車両・設備で保管と輸送を行います。なまものや溶けやすいものはクールを案内してください。"], ["送れないもの", "送れないものには何がある？", "現金・貴金属などの貴重品、危険物（引火性のあるもの等）、生き物などは送れません。迷った場合は受付時に確認してください。（公開情報ベースの一般的な案内です）"], ["保管・再配達", "不在時の保管期限はどれくらい？", "通常の荷物は、初回配達日を含めて7日間が保管期限の目安です。クール（冷蔵・冷凍）は3日間と短いので、早めの再配達案内が大切です。"], ["保管・再配達", "保管期限を過ぎた荷物はどうなる？", "保管期限を過ぎると、差出人へ返送される場合があります。期限が近づいたら、受取人へ連絡が取れるか確認してください。"], ["保管・再配達", "再配達はどうやって頼む？", "不在票に記載のQRコード・Web・電話から依頼できます。当日の再配達には受付締切時間があるため、希望がある場合は早めの依頼を案内してください。"], ["時間指定", "指定できる配達時間帯は？", "午前中／14時〜16時／16時〜18時／18時〜20時／19時〜21時の区分が目安です。地域によって指定できない時間帯がある場合があります。"], ["時間指定", "配達日はどこまで先を指定できる？", "出荷日から7日先までが目安です。指定日までは営業所で保管し、指定日に配達します。指定日を過ぎた場合は不在時と同じ保管扱いになります。"], ["その他", "着払いと代引きの違いは？", "着払いは運賃を受取人が負担する仕組み、代引き（代金引換）は商品代金などを配達時に受取人から預かる仕組みです。金額の扱いが違うので、受付時に間違えないよう確認してください。"], ["法律・ルール", "信書（手紙や請求書など）は宅配便で送れる？", "送れません。特定の相手への意思表示を伝える文書（信書）は、郵便法により郵便・信書便でしか送れません。宅配便やメール便で信書を運ぶと法律違反になります。「荷物に請求書や契約書を入れたい」という相談は現場でも多いので注意してください。迷ったら上長に確認を。"], ["法律・ルール", "年次有給休暇は必ず取らないといけない？", "年10日以上の年休が付く人については、年5日を取得させることが会社の義務です（労働基準法）。取れていない場合、会社が時季を指定して取得させることがあります。希望がある人は早めに相談しておくと希望が通りやすくなります。"], ["法律・ルール", "連続で運転していい時間の上限は？", "連続運転時間は4時間が上限の基準です。4時間以内に、合計30分以上の運転中断（休憩など）を取る必要があります。まとめて取らなくても、1回おおむね10分以上に分けて取ることもできます。"], ["法律・ルール", "ドライバーの拘束時間に上限はある？（改善基準告示）", "自動車運転者の改善基準告示（2024年4月改正）では、拘束時間は1日13時間以内が原則（上限15時間、14時間を超えるのは週2回まで）、1か月284時間以内が基準です。超えそうな時は早めに上長へ相談してください。※公的な基準の概要です。実際の勤怠ルールは会社の規程が優先します。"], ["法律・ルール", "残業（時間外労働）の上限は？（2024年問題）", "自動車運転業務には、2024年4月から時間外労働の上限として年960時間が適用されています（労働基準法）。月単位だけでなく年間累計でも管理されるため、繁忙期に使い切ると後半が回らなくなります。月ごとの時間差は累計で確認を。"], ["法律・ルール", "勤務と勤務の間の休息はどれくらい必要？", "改善基準告示では、休息期間は継続11時間以上が基本で、下限は継続9時間とされています。短い休息が続くと指導・指摘の対象になります。睡眠不足のまま乗務しないことも安全上とても大切です。"], ["法律・ルール", "配達中の路上駐車は違反になる？", "なります。配達中でも駐車禁止場所では違反の対象で、短時間でも取り締まりを受けます。違反は個人の免許の点数にも響きます。停められる場所が少ないコースでは、駐車できる場所の事前確認や、上長への相談をしてください。"], ["法律・ルール", "運転中のスマホ操作の罰則は？", "2019年の道路交通法改正で厳罰化されました。手に持っての通話や画面の注視でも違反点数・反則金が大きく、事故につながると刑事罰の対象にもなります。端末の操作は、必ず安全な場所に停車してから行ってください。"], ["法律・ルール", "過積載は誰が罰せられる？", "運転者本人にも罰則があり、事業者や積み込みを指示した側も処分の対象になります（道路交通法・貨物自動車運送事業法）。積みすぎに気づいたら出発前に上長へ報告してください。安全のため断る判断も仕事のうちです。"], ["法律・ルール", "乗務前の点呼と日常点検はなぜ必要？", "貨物自動車運送事業法の輸送安全規則で義務付けられているからです。点呼では健康状態・酒気帯びの有無などを確認し、日常点検で異常が見つかれば運行を止める判断につながります。「忙しいから省略」はできません。異常に気づいたら運行管理者・上長へすぐ報告を。"], ["法律・ルール", "あおり運転をされたらどうすればいい？", "あおり運転は妨害運転罪（2020年創設）の対象です。対抗せず車間を取り、安全な場所へ避けてください。危険を感じたら110番通報を。ドライブレコーダーの映像は上書きされる前に保全し、上長へ報告してください。"], ["法律・ルール", "前日のお酒は翌朝の点呼で問題になる？", "なります。酒気帯びの目安は呼気1リットル中のアルコール濃度0.15mg以上で、深酒は翌朝まで残ります。点呼で検知されれば乗務できず、処分の対象にもなります。「寝れば抜ける」は誤解です。前日の飲酒量と時間には注意してください。"], ["法律・ルール", "お客様からの暴言や無理な要求（カスタマーハラスメント）への対応は？", "一人で抱え込まないことが基本です。その場では安全を優先し、落ち着いて対応したら、後から必ず上長へ報告・相談してください。土下座の強要や長時間の拘束、暴力などは会社として対応する案件です。日時・場所・内容のメモが後で役立ちます。"], ["法律・ルール", "お客様の個人情報で気をつけることは？", "伝票の住所・氏名・電話番号は個人情報です（個人情報保護法）。伝票や荷物の写真を私用のSNSに上げるのは厳禁です。誤配や情報の漏れに気づいたら、隠さずすぐ上長へ報告することが被害を最小限にします。"], ["法律・ルール", "横断歩道に歩行者がいたら止まらないといけない？", "はい。横断しようとする歩行者がいる場合は一時停止が義務です（道路交通法38条）。違反は点数・反則金の対象で、歩行者の妨害は重大事故の原因にもなります。歩行者がいないことが明らかな場合を除き、止まるのが原則です。"], ["法律・ルール", "熱中症対策で決まっていることは？", "2025年6月から、事業者には熱中症対策として、体調不良者の報告体制や対応手順を整えることが義務化されました（労働安全衛生規則の改正）。めまい・吐き気・頭痛などを感じたら無理をせず、すぐ上長へ連絡してください。水分・塩分補給と休憩も業務のうちです。"], ["法律・ルール", "置き配で気をつけることは？", "お客様が指定した場所にだけ置くのが原則です。指定外の場所への放置は、誤配・盗難・濡れなどのトラブルになります。集合住宅では共用部への放置が禁止されている場合もあるので建物のルールにも注意し、完了通知など決められた手順を守ってください。"], ["商品・サービス", "宅急便（基本の商品）の特徴は？", "ヤマト運輸の基本商品です。3辺合計60〜160サイズ、重さ25kgまで。全国翌日配達エリアが広く、配達日・時間帯の指定ができます。発払い・着払い・代金引換に対応します。サイズと重さの両方で上限があるので、受付時は両方を確認してください。（公開情報ベースの概要です）"], ["商品・サービス", "クロネコDM便とは？", "カタログ・チラシ・パンフレットなどをポストへ届ける、法人・個人事業主向けの商品です。宛名のある印刷物が対象で、厚さと重さに制限があります。ポスト投函のため対面配達はなく、配達日・時間帯の指定はできません。通常の荷物（商品そのもの）は送れないので、受付時に中身の確認が必要です。"], ["商品・サービス", "宅急便コンパクトとは？", "専用BOX（薄型・箱型）に入れて送る小型荷物向けの商品です。全国一律料金で、60サイズ相当までの小物・薄い荷物に向きます。専用BOXの購入が必要です。代金引換は使えません。小さくても通常の宅急便より割安になる場合があるので、小型荷物では案内してみてください。"], ["商品・サービス", "発払いと着払いの違いは？", "発払いは差出人が発送時に運賃を払う方式、着払いは受取人が配達時に運賃を払う方式です。着払いには着払い手数料がかかる場合があり、使える商品にも制限があります（宅急便コンパクトやネコポスなど、着払い不可の商品があります）。伝票の種類も発払い用・着払い用で違うので、受付時に間違えないよう確認してください。"], ["商品・サービス", "ネコポスとは？", "小型・薄い荷物をポストに投函して届ける商品です。A4サイズ程度・厚さに制限があり、重さ1kgまでが目安。全国一律料金で追跡もできますが、対面の手渡しや配達日・時間帯の指定はできません。ポストに入らない場合は持ち戻りになることがあります。フリマアプリの発送でもよく使われます。"], ["商品・サービス", "クール宅急便の特徴と注意点は？", "冷蔵（0〜10℃目安）と冷凍（−15℃以下目安）の温度帯で運ぶ宅急便です。サイズは120サイズまで。通常の宅急便料金にクール料金が加算されます。保冷輸送なので、発送前に中身を十分に冷やす「予冷」が必須です。予冷されていないと品質が保てないため、受付時に確認してください。常温に戻してはいけない荷物の温度帯の取り違えにも注意です。"], ["商品・サービス", "ゴルフ宅急便・スキー宅急便とは？", "ゴルフバッグやスキー・スノーボード用品を、プレー先のゴルフ場・スキー場やホテルへ送る商品です。往復の利用もでき、プレー前日までに届ける日付指定とセットで使われることが多いです。用具ケースのサイズ上限と、発送締切（地域によりプレー日の数日前まで）の確認が必要です。"], ["商品・サービス", "代金引換（e-コレクト）とは？", "商品代金などを配達時に受取人から預かり、差出人へ送金するサービスです。現金のほか、対応する支払い方法があります。代引金額には上限があり、代引手数料は原則として差出人の負担です。高額の現金を扱うので、配達時の金額確認と釣り銭の扱いには特に注意してください。着払い（運賃だけを受取人が払う）とは別の仕組みです。"], ["商品・サービス", "空港宅急便とは？", "旅行の手荷物を、到着空港のカウンターで受け取れるように送る商品です。自宅や営業所から空港へ送るほか、空港から自宅へ送る使い方もできます。出発日に間に合わせるため、発送の締切や対象空港・カウンターの営業時間が決まっています。スーツケースはサイズ・重さの上限確認が必要です。旅行シーズンに問い合わせが多い商品です。"], ["商品・サービス", "複数口宅急便・複数口減額制度とは？", "同じ差出人から同じ届け先へ、同じ日に複数の荷物を送る場合の扱いです。条件を満たすと、2個目以降の運賃が1個につき100円引きになる「複数口減額制度」があります（目安）。伝票は荷物ごとに必要で、それぞれに伝票番号が付きます。配達時は複数個をバラバラに渡さないよう、個数の確認が大切です。適用条件は受付時に確認してください。"], ["商品・サービス", "往復宅急便とは？", "行きと帰りの伝票を発送時にまとめて発行し、往復で利用する宅急便です。帰り用の伝票を荷物に同梱しておくことで、届け先でそのまま返送できます。往復分の料金をまとめて払う形で、修理品のやり取りやゴルフ・旅行の手荷物でよく使われます。帰りの集荷方法（持ち込みか集荷か）の案内も忘れずに。"], ["商品・サービス", "宅急便タイムサービスとは？", "通常の宅急便より早く、翌日の午前10時まで（一部地域は午後など）に配達する時間厳守型のサービスです。追加料金がかかり、対象地域と受付締切が限られます。ビジネス文書や急ぎの部品などで使われます。締切を過ぎると通常の翌日配達になるため、受付時間の確認が重要です。"], ["商品・サービス", "160サイズ・25kgを超える大きな荷物はどうする？", "通常の宅急便では送れません。大きな荷物や重い荷物は、法人向けの大型輸送サービスや、家具・家電向けの「らくらく家財宅急便」（梱包・搬入・設置まで対応）などの扱いになります。無理に宅急便で受けると積載や補償でトラブルになるので、受付時にサイズと重さを必ず測り、超える場合は上長に確認してください。"], ["商品・サービス", "センター受け取り（営業所止め）とは？", "自宅ではなく、指定した営業所（センター）や取扱店で荷物を受け取れるサービスです。受け取りには本人確認書類と伝票番号などが必要です。保管期限があり、期限を過ぎると返送される場合があります。クール便は対応していない場合があるので、受付時に確認してください。"], ["商品・サービス", "国際宅急便とは？", "海外へ荷物を送る商品です。国ごとに送れる品目・サイズ・重さの制限があり、食品・危険物など国によって禁止品も多いです。申告書類（インボイス）の作成が必要で、関税などが受取人負担になる場合があります。日数は国により大きく変わるので、受付時に最新の案内を確認してください。"], ["商品・サービス", "持込割引やデジタル割引などの割引制度は？", "荷物を営業所などへ持ち込むと運賃が割り引かれる「持込割引」や、スマホ・アプリから送り状を発行すると適用される割引などがあります（金額や条件は時期により変わります）。クロネコメンバーズ向けの特典と併用できない場合もあるので、受付時は最新の条件を確認してください。"], ["到着目安（徳島発）", "徳島から四国（香川・愛媛・高知）へはいつ届く？", "翌日配達で、午前中から全ての時間帯が指定できます。当日の集荷締切に間に合うことが前提です。県内（徳島→徳島）も同じく翌日・午前中からです。※サービスレベルの目安です。正確な締切は発送営業所で確認してください。"], ["到着目安（徳島発）", "徳島から関西（大阪・兵庫・京都・滋賀・奈良・和歌山）へはいつ届く？", "翌日配達で、午前中から時間帯指定ができます。徳島から最も近い圏外エリアで、締切に間に合えば翌日午前中が標準です。※目安です。"], ["到着目安（徳島発）", "徳島から九州（福岡・佐賀・長崎・熊本・大分・宮崎・鹿児島）へはいつ届く？", "おおむね翌日配達で、午前中から指定できます。宮崎・鹿児島や離島など一部地域では、翌日の14時以降の時間帯から、または翌々日になる場合があります。※目安です。行き先の市町村単位で確認してください。"], ["到着目安（徳島発）", "徳島から中部（愛知・岐阜・三重・静岡）へはいつ届く？", "翌日配達ですが、指定できるのは14時以降の時間帯からです（翌日の午前中指定はできません）。※目安です。地域により異なる場合があるので、お届け日数表で確認してください。"], ["到着目安（徳島発）", "徳島から中国地方（岡山・広島・鳥取・島根・山口）へはいつ届く？", "翌日配達で、午前中から時間帯指定ができます。山間部・離島など一部地域では翌々日になる場合があります。※目安です。正確な日数はお届け日数表で確認してください。"], ["到着目安（徳島発）", "徳島から関東（東京・神奈川・千葉・埼玉・茨城・栃木・群馬・山梨）へはいつ届く？", "翌日配達ですが、指定できるのは14時以降の時間帯からです（翌日の午前中指定はできません）。「明日午前中に東京へ」という希望には応えられないので、受付時に必ず案内してください。どうしても午前中が必要な場合は、1日早い発送を提案してください。※目安です。"], ["到着目安（徳島発）", "徳島から信越（長野・新潟）へはいつ届く？", "おおむね翌々日の午前中から指定できます。地域によっては翌日の14時以降から届く場合もあります。※目安の幅が大きいエリアです。行き先の市町村で必ず確認してください。"], ["到着目安（徳島発）", "到着目安の見方と注意点は？", "このカテゴリの目安は「当日の集荷締切に間に合った場合」の前提です。締切を過ぎると翌日発送扱いになり、到着も1日ずつ後ろへずれます。また市町村や離島・山間部で変わるため、正確な日数は公式のお届け日数表で行き先ごとに確認してください。お客様には「目安+余裕」を伝えるのがトラブル防止になります。"], ["到着目安（徳島発）", "徳島から北海道へはいつ届く？", "翌々日配達で、午前中から時間帯指定ができます。札幌など道央と、道北・道東などでは締切や所要が変わる場合があります。天候（雪・台風）で遅れやすいエリアでもあるので、余裕を持った案内をしてください。※目安です。"], ["到着目安（徳島発）", "徳島から北陸（富山・石川・福井）へはいつ届く？", "おおむね翌々日の午前中から指定できます。福井など一部地域では翌日の14時以降から届く場合もあります。※目安です。行き先の市町村単位で確認してください。"], ["到着目安（徳島発）", "徳島から沖縄へはいつ届く？", "航空便のため、沖縄本島でおおむね翌々日〜3日が目安です。離島はさらに日数がかかります。クール便や大型の荷物は船便となり、1週間前後かかる場合があります。天候の影響も受けやすいので、日数に余裕を持って案内してください。※目安です。"], ["到着目安（徳島発）", "徳島から東北（青森・岩手・秋田・宮城・山形・福島）へはいつ届く？", "翌々日配達で、午前中から時間帯指定ができます。翌日には届かないエリアなので、「明日届けたい」という希望には応えられません。早めの発送を案内してください。※目安です。"], ["法律・ルール", "労働時間の休憩ルールは？", "労働基準法では、労働時間が6時間を超える場合は少なくとも45分、8時間を超える場合は少なくとも1時間の休憩が必要です。休憩は原則として勤務の途中に取るもので、終わりにまとめて付けることはできません。配達の合間でも、休憩はしっかり取ることが事故防止にもつながります。"], ["法律・ルール", "残業代の割増率はどうなっている？", "労働基準法の目安は、時間外労働は25%以上、深夜労働（22時〜翌5時）は25%以上、法定休日労働は35%以上です。時間外が月60時間を超えた部分は50%以上になります。自分の給与明細で割増が付いているか、一度確認してみると仕組みが分かります。"], ["法律・ルール", "飲酒運転の罰則は本人だけ？", "本人だけではありません。道路交通法では、酒気帯び・酒酔い運転の本人のほか、酒を提供した人、車を提供した人、同乗した人も罰則の対象になります。「少しなら大丈夫」は通用しません。前日の深酒も翌朝に残るので、乗務前日の飲酒には特に注意してください。"], ["法律・ルール", "踏切や一時停止の標識がある場所では？", "必ず一時停止が必要です。踏切では停止線の手前で止まり、左右の安全を確認してから進みます。一時停止標識のある交差点も同じです。「誰も来ていないから」と徐行で通過すると指定場所一時停止違反になります。住宅地の見通しの悪い交差点ほど徹底してください。"], ["法律・ルール", "荷待ち・手待ちの時間は労働時間になる？", "なります。荷主先での荷待ちや、指示を待つ手待ち時間も、会社の指揮命令下にある時間は労働時間です（労働基準法）。長時間の荷待ちが常態化している場合は、記録を残して上長へ相談してください。近年の法改正でも、荷待ち・荷役時間の短縮が荷主側にも求められています。"], ["法律・ルール", "シートベルトは後部座席も必要？", "必要です。全ての座席でシートベルトの着用が義務付けられています（一般道の後部座席は罰則のない努力義務の扱いですが、高速道路では罰則対象）。添乗や同乗の際も声をかけて着用を確認してください。事故の被害はベルトの有無で大きく変わります。"], ["法律・ルール", "変形労働時間制とは？勤務表の期間と関係ある？", "忙しい時期と暇な時期で労働時間を調整できる仕組みです。1か月単位の変形労働時間制では、1か月の総枠（その月の日数に応じて決まる法定労働時間の合計）の範囲内なら、特定の日に8時間を超えても残業扱いになりません。勤務表が「16日〜翌15日」の期間で組まれ、期間ごとに計画労働時間が決まっているのは、この総枠管理と関係しています。だから単月と累計の時間差管理が大切です。"], ["法律・ルール", "勤務間インターバルとは？", "勤務が終わってから次の勤務が始まるまでに、一定の休息時間を確保しようという制度です。現在は会社の努力義務とされています（労働時間等設定改善法）。ドライバーには改善基準告示の「休息期間（継続11時間が基本）」という、より具体的な基準があるので、そちらが実質の目安になります。"], ["法律・ルール", "法定休日とは？休日出勤の扱いは？", "法律で最低限必要な休日は「週に1日」または「4週で4日」です（労働基準法）。この法定休日に働くと休日労働となり、35%以上の割増賃金が必要です。会社が定めた所定休日（法定を超える休み）の出勤とは扱いが違う場合があります。公休日数が月ごとに決まっているのは、このルールが土台です。"], ["法律・ルール", "法定労働時間と所定労働時間の違いは？", "法定労働時間は法律で決まった上限で、1日8時間・週40時間です。所定労働時間は会社が就業規則などで定めた勤務時間（例：8時〜17時）で、法定の範囲内で決められます。所定を超えて法定までの部分は「法内残業」で、割増率の扱いが法定残業と違う場合があります。"], ["法律・ルール", "残業時間の上限は36協定でどう決まっている？", "原則は月45時間・年360時間までです。繁忙期など特別な事情がある場合の「特別条項」でも、年720時間以内、月100時間未満、2〜6か月の平均で月80時間以内という絶対上限があります。自動車運転業務には別に年960時間の上限も適用されます（2024年4月から）。上限を超えた残業は、会社側が法違反に問われます。"], ["法律・ルール", "労働時間はどうやって記録・把握される？", "会社には、タイムカードや運行記録などの客観的な記録で労働時間を把握する義務があります（労働安全衛生法・労働基準法のガイドライン）。自己申告制でも、実態と大きくかけ離れた申告は問題になります。点呼時刻・デジタコの記録と勤怠が合っているかは、監査でも見られるポイントです。"], ["法律・ルール", "36協定（サブロク協定）とは？", "会社が従業員に法定労働時間（1日8時間・週40時間）を超える残業や休日労働をさせるために必要な、労使間の協定です（労働基準法36条）。これを結んで労働基準監督署に届け出ていないと、原則として残業をさせること自体ができません。残業時間の上限も、この協定の内容で決まります。"]];
+const qaState = { items: [], selId: null, tab: "qa", loading: false };
+let voiceRecog = null;
+
+async function openQa(){
+  show("scrQa");
+  switchQaTab(qaState.tab || "qa");
+  if (qaState.loading) return;
+  qaState.loading = true;
+  try {
+    showErr("");
+    await loadFaq();
+    renderQaControls();
+  } catch (err) {
+    showErr("Q&Aの取得に失敗しました：" + (err.message || err));
+  } finally {
+    qaState.loading = false;
+  }
+}
+async function loadFaq(){
+  let res = await sb.from("faq_items").select("*").order("id");
+  if (res.error) throw res.error;
+  if (!res.data || res.data.length === 0){
+    const rows = FAQ_SEED.map((r) => ({ category: r[0], question: r[1], answer: r[2] }));
+    if (rows.length){
+      const ins = await sb.from("faq_items").insert(rows);
+      if (ins.error) throw ins.error;
+      res = await sb.from("faq_items").select("*").order("id");
+      if (res.error) throw res.error;
+    }
+  }
+  qaState.items = res.data || [];
+}
+function qaCategories(){
+  const out = [];
+  qaState.items.forEach((it) => { if (!out.includes(it.category)) out.push(it.category); });
+  return out;
+}
+function renderQaControls(){
+  const catSel = $("qaCatSel");
+  const cur = catSel.value || "すべて";
+  catSel.innerHTML = "";
+  ["すべて"].concat(qaCategories()).forEach((c) => {
+    const o = document.createElement("option");
+    o.value = c; o.textContent = c;
+    catSel.appendChild(o);
+  });
+  catSel.value = (cur === "すべて" || qaCategories().includes(cur)) ? cur : "すべて";
+  $("btnQaAdd").classList.toggle("hidden", !(state.user && state.user.is_admin));
+  renderQaQuestions(qaState.selId);
+}
+function renderQaQuestions(keepId){
+  const c = $("qaCatSel").value || "すべて";
+  const list = qaState.items.filter((it) => c === "すべて" || it.category === c);
+  const qSel = $("qaQSel");
+  qSel.innerHTML = "";
+  list.forEach((it) => {
+    const o = document.createElement("option");
+    o.value = String(it.id); o.textContent = it.question;
+    qSel.appendChild(o);
+  });
+  if (!list.length){
+    qaState.selId = null;
+    $("qaQText").textContent = "";
+    $("qaAText").textContent = "該当する質問がありません。";
+    $("qaEditBtns").classList.add("hidden");
+    return;
+  }
+  const target = (keepId != null && list.some((it) => it.id === keepId)) ? keepId : list[0].id;
+  qSel.value = String(target);
+  showQaAnswer(target, false);
+}
+function showQaAnswer(id, speak){
+  const it = qaState.items.find((x) => x.id === id);
+  if (!it) return;
+  qaState.selId = id;
+  $("qaQText").textContent = it.question;
+  $("qaAText").textContent = it.answer;
+  $("qaEditBtns").classList.toggle("hidden", !(state.user && state.user.is_admin));
+  if (speak) speakText(it.answer);
+}
+function selectQaItem(id, speak){
+  const it = qaState.items.find((x) => x.id === id);
+  if (!it) return;
+  $("qaCatSel").value = it.category;
+  renderQaQuestions(id);
+  showQaAnswer(id, speak);
+}
+function renderQaSearch(){
+  const kw = $("qaSearch").value.trim();
+  const box = $("qaSearchResults");
+  box.innerHTML = "";
+  if (!kw) return;
+  const hits = qaState.items.filter((it) => it.category.includes(kw) || it.question.includes(kw) || it.answer.includes(kw));
+  if (!hits.length){
+    box.innerHTML = '<p class="note">「' + esc(kw) + '」に一致する項目はありません。</p>';
+    return;
+  }
+  hits.slice(0, 20).forEach((it) => {
+    const b = document.createElement("button");
+    b.className = "cand-btn";
+    b.textContent = "【" + it.category + "】" + it.question;
+    b.addEventListener("click", () => selectQaItem(it.id, false));
+    box.appendChild(b);
+  });
+}
+
+/* ---- 音声入力 ---- */
+function voiceTokens(text){
+  let t = String(text || "");
+  ["について教えてください", "を教えてください", "について", "教えてください", "教えて", "ください",
+   "お願いします", "知りたいです", "知りたい", "聞きたい", "でしょうか", "ですか", "ますか", "です", "ます"
+  ].forEach((f) => { t = t.split(f).join(" "); });
+  t = t.replace(/[、。？！・「」『』（）]/g, " ");
+  const words = t.split(/[\sはがをにのへとやもでからまでし]/).map((w) => w.trim()).filter((w) => w.length >= 2);
+  const set = new Set(words);
+  const joined = t.replace(/[\sはがをにのへとやもでからまでし]/g, "");
+  for (let i = 0; i + 2 <= joined.length; i++) set.add(joined.slice(i, i + 2));
+  return Array.from(set);
+}
+function scoreFaqItem(tokens, it){
+  let score = 0;
+  tokens.forEach((tok) => {
+    if (it.question.includes(tok)) score += 3;
+    else if (it.category.includes(tok)) score += 2;
+    else if (it.answer.includes(tok)) score += 1;
+  });
+  return score;
+}
+function speakText(text){
+  if (!("speechSynthesis" in window)) return;
+  stopSpeak();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "ja-JP";
+  $("voiceStopRow").classList.remove("hidden");
+  u.onend = () => $("voiceStopRow").classList.add("hidden");
+  u.onerror = () => $("voiceStopRow").classList.add("hidden");
+  window.speechSynthesis.speak(u);
+}
+function stopSpeak(){
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  const row = $("voiceStopRow");
+  if (row) row.classList.add("hidden");
+}
+function onVoice(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const msg = $("voiceMsg");
+  const btn = $("btnVoice");
+  if (!SR){
+    msg.textContent = "この端末・ブラウザでは音声入力に対応していません。プルダウンやキーワード検索を使ってください。";
+    return;
+  }
+  if (voiceRecog){
+    try { voiceRecog.stop(); } catch (e) {}
+    return;
+  }
+  stopSpeak();
+  const recog = new SR();
+  voiceRecog = recog;
+  recog.lang = "ja-JP";
+  recog.interimResults = false;
+  recog.maxAlternatives = 1;
+  btn.textContent = "🔴 聞き取り中…（タップで停止）";
+  btn.classList.add("rec");
+  msg.textContent = "質問を話してください。";
+  recog.onresult = (ev) => {
+    const text = ev.results[0][0].transcript;
+    handleVoiceText(text);
+  };
+  recog.onerror = (ev) => {
+    msg.textContent = "音声を聞き取れませんでした（" + ev.error + "）。プルダウンやキーワード検索も使えます。";
+  };
+  recog.onend = () => {
+    if (voiceRecog === recog) voiceRecog = null;
+    btn.textContent = "🎤 音声で質問";
+    btn.classList.remove("rec");
+  };
+  try {
+    recog.start();
+  } catch (e) {
+    voiceRecog = null;
+    btn.textContent = "🎤 音声で質問";
+    btn.classList.remove("rec");
+  }
+}
+function handleVoiceText(text){
+  const msg = $("voiceMsg");
+  const tokens = voiceTokens(text);
+  const scored = qaState.items
+    .map((it) => ({ it: it, score: scoreFaqItem(tokens, it) }))
+    .sort((a, b) => b.score - a.score);
+  const best = scored[0];
+  if (best && best.score >= 4){
+    msg.textContent = "『" + text + "』と聞きました";
+    selectQaItem(best.it.id, true);
+    return;
+  }
+  stopSpeak();
+  msg.textContent = "『" + text + "』と聞きました。該当する項目が見つかりませんでした。";
+  const box = $("qaSearchResults");
+  box.innerHTML = "";
+  scored.filter((s) => s.score > 0).slice(0, 3).forEach((s) => {
+    const b = document.createElement("button");
+    b.className = "cand-btn";
+    b.textContent = "【" + s.it.category + "】" + s.it.question;
+    b.addEventListener("click", () => selectQaItem(s.it.id, false));
+    box.appendChild(b);
+  });
+}
+
+/* ---- Q&Aの追加・編集・削除（管理者のみ） ---- */
+function openQaEdit(item){
+  const isNew = !item;
+  const it = item || { category: "", question: "", answer: "" };
+  let catOpts = "";
+  qaCategories().forEach((c) => { catOpts += '<option value="' + esc(c) + '"></option>'; });
+  openModal(
+    "<h3>" + (isNew ? "Q&Aを追加" : "Q&Aを編集") + "</h3>"
+    + '<div class="qa-field"><label>カテゴリ</label><input type="text" id="qeCat" list="qeCatList" value="' + esc(it.category) + '"><datalist id="qeCatList">' + catOpts + "</datalist></div>"
+    + '<div class="qa-field"><label>質問</label><textarea id="qeQ" rows="2">' + esc(it.question) + "</textarea></div>"
+    + '<div class="qa-field"><label>回答</label><textarea id="qeA" rows="6">' + esc(it.answer) + "</textarea></div>"
+    + '<button class="primary" id="qeSave">保存する</button>'
+    + '<button class="ghost" id="qeCancel" style="margin-top:8px;">キャンセル</button>'
+  );
+  $("qeCancel").addEventListener("click", closeModal);
+  $("qeSave").addEventListener("click", async () => {
+    const category = $("qeCat").value.trim();
+    const question = $("qeQ").value.trim();
+    const answer = $("qeA").value.trim();
+    if (!category || !question || !answer){
+      showErr("カテゴリ・質問・回答をすべて入力してください。");
+      return;
+    }
+    try {
+      showErr("");
+      if (isNew){
+        const { error } = await sb.from("faq_items").insert({ category: category, question: question, answer: answer });
+        if (error) throw error;
+      } else {
+        const { error } = await sb.from("faq_items").update({ category: category, question: question, answer: answer }).eq("id", it.id);
+        if (error) throw error;
+      }
+      closeModal();
+      await loadFaq();
+      if (isNew){
+        renderQaControls();
+      } else {
+        $("qaCatSel").value = category;
+        renderQaQuestions(it.id);
+        showQaAnswer(it.id, false);
+      }
+    } catch (err) {
+      showErr("保存に失敗しました：" + (err.message || err));
+    }
+  });
+}
+async function deleteQaItem(id){
+  const it = qaState.items.find((x) => x.id === id);
+  if (!it) return;
+  const key = await showChoiceDialog("「" + it.question + "」を削除しますか？", [
+    { key: "del", label: "削除する", cls: "danger" },
+    { key: "cancel", label: "キャンセル", cls: "ghost" },
+  ]);
+  if (key !== "del") return;
+  try {
+    showErr("");
+    const { error } = await sb.from("faq_items").delete().eq("id", id);
+    if (error) throw error;
+    qaState.selId = null;
+    await loadFaq();
+    renderQaControls();
+  } catch (err) {
+    showErr("削除に失敗しました：" + (err.message || err));
+  }
+}
+
+/* ---- 到着目安 ---- */
+const PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県","新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県","鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
+const PREF_BLOCK = {};
+[["北海道", ["北海道"]],
+ ["東北", ["青森県","岩手県","宮城県","秋田県","山形県","福島県"]],
+ ["関東", ["茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県","山梨県"]],
+ ["信越", ["新潟県","長野県"]],
+ ["北陸", ["富山県","石川県","福井県"]],
+ ["中部", ["岐阜県","静岡県","愛知県","三重県"]],
+ ["関西", ["滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県"]],
+ ["中国", ["鳥取県","島根県","岡山県","広島県","山口県"]],
+ ["四国", ["徳島県","香川県","愛媛県","高知県"]],
+ ["九州", ["福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県"]],
+ ["沖縄", ["沖縄県"]]
+].forEach((pair) => { pair[1].forEach((p) => { PREF_BLOCK[p] = pair[0]; }); });
+
+function arrivalEstimate(fromPref, toPref){
+  const a = PREF_BLOCK[fromPref], b = PREF_BLOCK[toPref];
+  if (!a || !b) return { days: 1, slot: "午前中" };
+  if (a === b) return { days: 1, slot: "午前中" };
+  const pair = [a, b];
+  const has = (x, y) => pair.includes(x) && pair.includes(y);
+  if (pair.includes("沖縄")) return { days: 2, slot: "午前中" };
+  if (pair.includes("北海道") && !pair.includes("東北")) return { days: 2, slot: "午前中" };
+  if (has("関東", "九州") || has("中部", "九州") || has("東北", "九州") || has("信越", "九州") || has("北陸", "九州")
+      || (pair.includes("四国") && (pair.includes("東北") || pair.includes("信越") || pair.includes("北陸"))))
+    return { days: 2, slot: "午前中" };
+  if (has("四国", "関東") || has("四国", "中部") || has("東北", "関西")) return { days: 1, slot: "14時〜" };
+  return { days: 1, slot: "午前中" };
+}
+function setupArrival(){
+  const from = $("arrFrom"), to = $("arrTo");
+  if (from.options.length) return;
+  PREFS.forEach((p) => {
+    const o1 = document.createElement("option");
+    o1.value = p; o1.textContent = p; from.appendChild(o1);
+    const o2 = document.createElement("option");
+    o2.value = p; o2.textContent = p; to.appendChild(o2);
+  });
+  from.value = "徳島県";
+  to.value = "東京都";
+}
+function renderArrival(){
+  setupArrival();
+  const from = $("arrFrom").value, to = $("arrTo").value;
+  const est = arrivalEstimate(from, to);
+  const today = dateToStr(new Date());
+  const arrDate = addDays(today, est.days);
+  const p = parseDateStr(arrDate);
+  $("arrResult").innerHTML =
+    "所要日数：" + (est.days === 1 ? "翌日" : "翌々日") + "<br>"
+    + "最も早い時間帯：" + est.slot + "から<br>"
+    + "今日発送すると：" + p.m + "月" + p.d + "日（" + weekdayJa(arrDate) + "）到着";
+}
+function switchQaTab(tab){
+  qaState.tab = tab;
+  $("btnQaTabQa").classList.toggle("on", tab === "qa");
+  $("btnQaTabArr").classList.toggle("on", tab === "arr");
+  $("qaViewQa").classList.toggle("hidden", tab !== "qa");
+  $("qaViewArr").classList.toggle("hidden", tab !== "arr");
+  if (tab === "arr") renderArrival();
+}
+
+/* ========= 初期化 ========= */
+async function openRoster(){
+  show("scrRoster");
+  try {
+    showErr("");
+    await loadRosterData();
+    renderRoster();
+  } catch (err) {
+    showErr("勤務表データの取得に失敗しました：" + (err.message || err));
+  }
+}
+function wireEvents(){
+  $("btnSwitch").addEventListener("click", logout);
+  document.querySelectorAll("[data-back]").forEach((b) => b.addEventListener("click", goHome));
+  document.querySelectorAll("[data-goto]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const t = b.dataset.goto;
+      if (t === "roster"){ openRoster(); }
+      else if (t === "members"){ renderMembers(); show("scrMembers"); }
+      else if (t === "chat"){ openChat("chat"); }
+      else if (t === "notice"){ openChat("notice"); }
+      else if (t === "qa"){ openQa(); }
+    });
+  });
+  $("btnPrevPeriod").addEventListener("click", () => { state.periodStart = addMonths(state.periodStart, -1); renderRoster(); });
+  $("btnNextPeriod").addEventListener("click", () => { state.periodStart = addMonths(state.periodStart, 1); renderRoster(); });
+  $("periodSel").addEventListener("change", (ev) => { state.periodStart = ev.target.value; renderRoster(); });
+  $("btnAxisPerson").addEventListener("click", () => { state.axis = "person"; renderRoster(); });
+  $("btnAxisRoute").addEventListener("click", () => { state.axis = "route"; renderRoster(); });
+  $("btnPrint").addEventListener("click", () => {
+    if (state.axis !== "person"){ state.axis = "person"; renderRoster(); }
+    window.print();
+  });
+  $("btnPlan").addEventListener("click", openPlanDialog);
+  $("btnAuto").addEventListener("click", runAutoCreate);
+  $("btnCheck").addEventListener("click", openCheck);
+  $("btnVersions").addEventListener("click", openVersions);
+  $("btnCsv").addEventListener("click", downloadCsv);
+  /* v3：チャット */
+  $("btnChatReload").addEventListener("click", () => {
+    if (chatState.view === "calendar"){
+      loadCalendar().catch((err) => showErr("希望休の取得に失敗しました：" + (err.message || err)));
+    } else {
+      loadRoom(chatState.room).catch((err) => showErr("投稿の取得に失敗しました：" + (err.message || err)));
+    }
+  });
+  $("btnSend").addEventListener("click", sendMessage);
+  $("btnPhoto").addEventListener("click", () => $("filePhoto").click());
+  $("filePhoto").addEventListener("change", (ev) => {
+    onPhotoFiles(ev.target.files);
+    ev.target.value = "";
+  });
+  $("btnViewMsg").addEventListener("click", () => switchChatView("messages"));
+  $("btnViewCal").addEventListener("click", () => switchChatView("calendar"));
+  $("btnCalPrev").addEventListener("click", () => {
+    calState.periodStart = addMonths(calState.periodStart, -1);
+    loadCalendar().catch((err) => showErr("希望休の取得に失敗しました：" + (err.message || err)));
+  });
+  $("btnCalNext").addEventListener("click", () => {
+    calState.periodStart = addMonths(calState.periodStart, 1);
+    loadCalendar().catch((err) => showErr("希望休の取得に失敗しました：" + (err.message || err)));
+  });
+  $("btnCalReflect").addEventListener("click", reflectCalendar);
+  /* v4：Q&A */
+  $("btnQaTabQa").addEventListener("click", () => switchQaTab("qa"));
+  $("btnQaTabArr").addEventListener("click", () => switchQaTab("arr"));
+  $("qaCatSel").addEventListener("change", () => renderQaQuestions());
+  $("qaQSel").addEventListener("change", (ev) => { if (ev.target.value) showQaAnswer(Number(ev.target.value), false); });
+  $("qaSearch").addEventListener("input", renderQaSearch);
+  $("btnVoice").addEventListener("click", onVoice);
+  $("btnStopSpeak").addEventListener("click", stopSpeak);
+  $("btnQaAdd").addEventListener("click", () => openQaEdit(null));
+  $("qaEditBtn").addEventListener("click", () => {
+    const it = qaState.items.find((x) => x.id === qaState.selId);
+    if (it) openQaEdit(it);
+  });
+  $("qaDelBtn").addEventListener("click", () => { if (qaState.selId != null) deleteQaItem(qaState.selId); });
+  $("arrFrom").addEventListener("change", renderArrival);
+  $("arrTo").addEventListener("change", renderArrival);
+}
+async function init(){
+  wireEvents();
+  if (SUPABASE_KEY === KEY_PLACEHOLDER || !SUPABASE_KEY){
+    $("keyWarn").classList.remove("hidden");
+    $("loginLoading").textContent = "キー未設定のため、データに接続できません。";
+    show("scrLogin");
+    return;
+  }
+  try {
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    await loadBase();
+    renderLogin();
+    let savedId = null;
+    try { savedId = localStorage.getItem("minamiPortalUser"); } catch (err) {}
+    const saved = savedId ? empById(Number(savedId)) : null;
+    if (saved){ state.user = saved; goHome(); }
+    else show("scrLogin");
+  } catch (err) {
+    show("scrLogin");
+    $("loginLoading").textContent = "";
+    showErr("データの取得に失敗しました。通信環境を確認して、ページを再読み込みしてください。（" + (err.message || err) + "）");
+  }
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
