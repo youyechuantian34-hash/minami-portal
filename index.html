@@ -298,6 +298,8 @@
   .cal-cell.empty{border:none; background:transparent; cursor:default; min-height:0;}
   .cal-cell.staged{border:2px solid #ffd94d; background:var(--yellowbg);}
   .cal-cell.req{background:var(--yellowbg);}
+  .shift-notice{background:#ffd21f; color:#141414; font-weight:700; text-align:center; padding:10px 12px; border-radius:10px; margin:0 0 10px; font-size:16px;}
+  .shift-notice .sn-sub{display:block; font-size:12.5px; font-weight:600; margin-top:3px;}
   .cal-cell.removed{opacity:.55;}
   .cal-cell .dnum{font-weight:700;}
   .cal-head.sunhol{color:var(--red);}
@@ -548,6 +550,7 @@
       <button class="cbtn" id="btnViewMsg">メッセージ</button>
       <button class="cbtn" id="btnViewCal">希望休カレンダー</button>
     </div>
+    <div id="shiftNotice" class="shift-notice hidden">1月16日からの希望休を受け付けています<span class="sn-sub">1月16日〜2月15日の勤務表分です。希望休カレンダーから入力してください</span></div>
     <div id="chatMsgView">
       <div id="hoTitle" class="ho-title hidden"></div>
       <div id="pinnedArea"></div>
@@ -2133,6 +2136,7 @@ function renderRoomTabs(){
   });
   const isShift = chatState.kind === "chat" && chatState.room === "shift";
   $("shiftViewTabs").classList.toggle("hidden", !isShift);
+  $("shiftNotice").classList.toggle("hidden", !isShift);
   const ho = chatState.kind === "notice" && isHandoverRoom(chatState.room);
   const hoRoute = ho ? handoverRouteOf(chatState.room) : null;
   $("hoTitle").classList.toggle("hidden", !ho);
