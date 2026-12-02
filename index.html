@@ -829,7 +829,7 @@ function show(id){
   $("appHeader").classList.toggle("hidden", id === "scrLogin" || !state.user);
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); refreshBadges(); refreshPushUI(); fitHome(); rotateQuote(); }
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -939,7 +939,7 @@ document.getElementById("btnFont").addEventListener("click", () => {
 });
 applyFontMode();
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && state.user) refreshBadges();
+  if (!document.hidden && state.user) syncBadges(false);
 });
 function renderHeader(){
   if (!state.user) return;
@@ -2110,8 +2110,48 @@ async function refreshBadges(){
     setTileBadge("badgeNotice", gyomuN);
     setAppBadge(chatN + gyomuN);
     if (state.user && !$("scrChat").classList.contains("hidden")) renderRoomTabs();
+    return chatN + gyomuN;
   } catch (e) { /* バッジ更新の失敗は無視 */ }
 }
+let prevBadgeTotal = null;
+let audioCtx = null;
+function ensureAudio(){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch (e) { /* 音が出ない環境では何もしない */ }
+}
+document.addEventListener("pointerdown", ensureAudio);
+function playNotifySound(){
+  try {
+    ensureAudio();
+    if (!audioCtx) return;
+    const t0 = audioCtx.currentTime;
+    [880, 1318].forEach((f, i) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = "sine";
+      o.frequency.value = f;
+      const st = t0 + i * 0.18;
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.25, st + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.16);
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      o.start(st);
+      o.stop(st + 0.2);
+    });
+  } catch (e) { /* 音の失敗で処理を止めない */ }
+}
+async function syncBadges(playSound){
+  const t = await refreshBadges();
+  if (typeof t !== "number") return;
+  if (playSound && prevBadgeTotal !== null && t > prevBadgeTotal) playNotifySound();
+  prevBadgeTotal = t;
+}
+setInterval(() => {
+  if (!document.hidden && state.user) syncBadges(true);
+}, 30000);
 async function markReads(room){
   if (!state.user) return;
   try {
@@ -2205,7 +2245,7 @@ async function loadRoom(room){
   markRoomRead(room);
   renderRoomTabs();
   renderTimeline();
-  refreshBadges();
+  syncBadges(false);
 }
 
 /* ---- タイムライン ---- */

@@ -52,6 +52,7 @@ self.addEventListener("push", (event) => {
       body: data.body,
       icon: "/image.png",
       badge: "/image.png",
+      vibrate: [200, 100, 200],
       data: { url: data.url || "/" },
     })
   );
