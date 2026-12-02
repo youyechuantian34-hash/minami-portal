@@ -297,6 +297,7 @@
   }
   .cal-cell.empty{border:none; background:transparent; cursor:default; min-height:0;}
   .cal-cell.staged{border:2px solid #ffd94d; background:var(--yellowbg);}
+  .cal-cell.req{background:var(--yellowbg);}
   .cal-cell.removed{opacity:.55;}
   .cal-cell .dnum{font-weight:700;}
   .cal-head.sunhol{color:var(--red);}
@@ -2458,6 +2459,7 @@ function renderCalendar(){
     let cls = "cal-cell";
     if (staged) cls += " staged";
     if (!staged && saved) cls += " removed";
+    if (!staged && others.length) cls += " req";
     const cwd = new Date(p.y, p.m - 1, p.d).getDay();
     const dCls = (cwd === 0 || HOLIDAYS.has(d)) ? "sunhol" : (cwd === 6 ? "wknd" : "");
     html += '<div class="' + cls + '" data-caldate="' + d + '"><span class="dnum' + (dCls ? " " + dCls : "") + '">' + p.d + "</span>"
