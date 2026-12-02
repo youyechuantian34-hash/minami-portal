@@ -3,7 +3,7 @@ const webpush = require("web-push");
 const SUPABASE_URL = "https://hsogdrmlonuxtknbwkuu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_H6ZG7ir86f_3QVaVW4wBBQ_mncFYtKg";
 
-const ROOM_NAMES = { shift: "シフト相談", zatsudan: "雑談", gyomu: "業務連絡"};
+const ROOM_NAMES = { shift: "シフト相談", zatsudan: "雑談", gyomu: "業務連絡", kibou: "希望休"};
 
 module.exports = async (req, res) => {
 if (req.method!== "POST") {
@@ -11,7 +11,7 @@ res.status(405).json({ error: "method not allowed"});
 return;
 }
 try {
-const { room, authorId, authorName, body, broadcast} = req.body || {};
+const { room, authorId, authorName, body, broadcast, adminOnly} = req.body || {};
 const headers = {
 apikey: SUPABASE_KEY,
 Authorization: "Bearer " + SUPABASE_KEY,
@@ -22,6 +22,17 @@ SUPABASE_URL + "/rest/v1/push_subscriptions?select=employee_id,endpoint,p256dh,a
 );
 if (!r.ok) throw new Error("subscriptions fetch failed: " + r.status);
 const subs = await r.json();
+
+let adminIds = null;
+if (adminOnly) {
+const er = await fetch(
+SUPABASE_URL + "/rest/v1/employees?select=id&is_admin=eq.true",
+{ headers}
+);
+if (!er.ok) throw new Error("employees fetch failed: " + er.status);
+const emps = await er.json();
+adminIds = new Set(emps.map((e) => e.id));
+}
 
 webpush.setVapidDetails(
 "mailto:youyechuantian34@gmail.com",
@@ -40,7 +51,7 @@ url: "/",
 let sent = 0;
 await Promise.all(
 subs
-.filter((s) => s.employee_id!== authorId)
+.filter((s) => s.employee_id!== authorId && (!adminIds || adminIds.has(s.employee_id)))
 .map(async (s) => {
 try {
 await webpush.sendNotification(

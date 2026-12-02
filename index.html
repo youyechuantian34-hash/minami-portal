@@ -296,8 +296,8 @@
     font-size:12px; background:var(--panel2); cursor:pointer;
   }
   .cal-cell.empty{border:none; background:transparent; cursor:default; min-height:0;}
-  .cal-cell.staged{border:2px solid #ffd94d; background:var(--yellowbg);}
-  .cal-cell.req{background:var(--yellowbg);}
+  .cal-cell.staged{border:2px solid #ffd94d; background:#ffd21f; color:#141414;}
+  .cal-cell.req{background:#ffd21f; color:#141414;}
   .shift-notice{background:#ffd21f; color:#141414; font-weight:700; text-align:center; padding:10px 12px; border-radius:10px; margin:0 0 10px; font-size:16px;}
   .shift-notice .sn-sub{display:block; font-size:12.5px; font-weight:600; margin-top:3px;}
   .cal-cell.removed{opacity:.55;}
@@ -315,6 +315,12 @@
     font-size:9px; background:var(--panel); border:1px solid var(--line);
     border-radius:4px; padding:0 4px; display:inline-block; margin-top:2px; color:var(--muted);
   }
+  .cal-cell.staged .mark{color:#141414;}
+  .cal-cell.staged .delmark,.cal-cell.req .delmark{color:#b71c1c;}
+  .cal-cell.staged .holname,.cal-cell.req .holname{color:#b71c1c;}
+  .cal-cell.staged .dnum.sunhol,.cal-cell.req .dnum.sunhol{color:#b71c1c;}
+  .cal-cell.staged .dnum.wknd,.cal-cell.req .dnum.wknd{color:#0d47a1;}
+  .cal-cell.staged .others,.cal-cell.req .others{background:rgba(0,0,0,.16); color:#141414; border-color:transparent;}
 
   /* Q&A（v4） */
   .qa-tabs{display:flex; gap:8px; margin-bottom:12px;}
@@ -2514,6 +2520,8 @@ async function reflectCalendar(){
   const btn = $("btnCalReflect");
   btn.disabled = true; btn.textContent = "反映中…";
   try {
+    const beforeSet = new Set(calState.saved);
+    const afterSet = new Set(calState.staged);
     const ps = calState.periodStart;
     const dates = periodDates(ps);
     const del = await sb.from("off_requests").delete()
@@ -2528,6 +2536,9 @@ async function reflectCalendar(){
     await loadRosterData();
     await loadCalendar();
     $("calMsg").textContent = "登録しました。";
+    const addedD = [...afterSet].filter((d) => !beforeSet.has(d)).sort();
+    const removedD = [...beforeSet].filter((d) => !afterSet.has(d)).sort();
+    if (addedD.length || removedD.length) notifyAdminsKibou(addedD, removedD);
   } catch (err) {
     showErr("反映に失敗しました：" + (err.message || err));
     btn.disabled = false;
@@ -3076,6 +3087,24 @@ async function enablePush(){
     note.textContent = "設定に失敗しました：（" + (e.message || e) + "）ホーム画面のアイコンから開いて試してください。";
   }
 }
+function notifyAdminsKibou(added, removed){
+  try {
+    const fmt = (d) => { const p = d.split("-"); return Number(p[1]) + "/" + Number(p[2]); };
+    const parts = [];
+    if (added.length) parts.push("入力：" + added.map(fmt).join("、") + "（" + added.length + "件）");
+    if (removed.length) parts.push("取消：" + removed.map(fmt).join("、") + "（" + removed.length + "件）");
+    if (!parts.length) return;
+    fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        room: "kibou", authorId: state.user.id,
+        authorName: state.user.name, body: parts.join("／"), adminOnly: true,
+      }),
+    }).catch(() => {});
+  } catch (e) { /* 通知の失敗で登録を止めない */ }
+}
+
 function notifyOthers(body, broadcast){
   try {
     fetch("/api/notify", {
