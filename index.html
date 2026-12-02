@@ -1334,7 +1334,7 @@ function showChoiceDialog(message, buttons){
     buttons.forEach((b, i) => {
       btns += '<button class="' + (b.cls || "ghost") + '" data-i="' + i + '" style="margin-top:8px;">' + esc(b.label) + "</button>";
     });
-    root.innerHTML = '<div class="modal"><p style="margin:4px 0 6px; font-weight:600;">' + esc(message) + "</p>" + btns + "</div>";
+    root.innerHTML = '<div class="modal"><p style="margin:4px 0 6px; font-weight:600; white-space:pre-line;">' + esc(message) + "</p>" + btns + "</div>";
     document.body.appendChild(root);
     root.querySelectorAll("button").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1709,6 +1709,60 @@ function applyEndTimeRules(rows, ps){
     }
   });
 }
+async function offerSupportFill(ps){
+  const dates = periodDates(ps);
+  const supports = state.employees.filter((e) => e.is_support);
+  if (!supports.length) return 0;
+  const counts = {};
+  supports.forEach((e) => {
+    counts[e.id] = state.allAssignments.filter((a) => a.period_start === ps && a.employee_id === e.id).length;
+  });
+  const proposals = [];
+  let uncoverable = 0;
+  dates.forEach((d) => {
+    const usedToday = new Set(
+      state.allAssignments.filter((a) => a.date === d).map((a) => a.employee_id));
+    state.routes.forEach((r) => {
+      if (isFreeRoute(r)) return;
+      if (assignmentAt(d, r.id)) return;
+      if (proposals.some((p) => p.date === d && p.route_id === r.id)) return;
+      const cands = supports.filter((e) =>
+        canDrive(e.id, r.id) && !offAt(e.id, d) && !usedToday.has(e.id));
+      if (!cands.length){ uncoverable++; return; }
+      cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
+      const pick = cands[0];
+      usedToday.add(pick.id);
+      counts[pick.id]++;
+      proposals.push({ date: d, route_id: r.id, employee_id: pick.id });
+    });
+  });
+  if (!proposals.length) return 0;
+  const lines = proposals.map((p) => {
+    const dt = parseDateStr(p.date);
+    const emp = empById(p.employee_id);
+    const rt = routeById(p.route_id);
+    return dt.m + "/" + dt.d + " " + (rt ? rt.name : "?") + " → " + (emp ? emp.name : "?");
+  });
+  let msg = "社員の希望休が重なり、コースに穴があります。\n穴が空いているコースを担当出来る応援者を呼びますか？\n\n" + lines.join("\n");
+  if (uncoverable > 0) msg += "\n\n※応援者でも埋められない穴が " + uncoverable + " 件あります（チェックで確認してください）。";
+  const choice = await showChoiceDialog(msg, [
+    { key: "ok", label: "応援者を呼ぶ", cls: "primary" },
+    { key: "no", label: "呼ばない", cls: "ghost" },
+  ]);
+  if (choice !== "ok") return 0;
+  const rows = proposals.map((p) => {
+    const rt = routeById(p.route_id);
+    return {
+      period_start: ps, date: p.date, route_id: p.route_id, employee_id: p.employee_id,
+      end_time: rt ? shortTime(rt.end_max) : "19:00", end_time_manual: false,
+    };
+  });
+  const { error } = await sb.from("assignments").insert(rows);
+  if (error) throw error;
+  await loadRosterData();
+  renderRoster();
+  return rows.length;
+}
 async function runAutoCreate(){
   const ps = state.periodStart;
   const choice = await showChoiceDialog(
@@ -1766,8 +1820,13 @@ async function runAutoCreate(){
     await loadRosterData();
     renderRoster();
     btn.disabled = false; btn.textContent = orig;
+    let filled = 0;
+    try { filled = await offerSupportFill(ps); }
+    catch (e) { showErr("応援者の配置に失敗しました：" + (e.message || e)); }
     await showChoiceDialog(
-      "自動作成が終わりました。未配置が残っていないか「チェック」で確認できます。",
+      filled > 0
+        ? "自動作成が終わりました。応援者 " + filled + " 件を配置しました。未配置が残っていないか「チェック」で確認できます。"
+        : "自動作成が終わりました。未配置が残っていないか「チェック」で確認できます。",
       [{ key: "ok", label: "OK", cls: "primary" }]);
   } catch (err) {
     showErr("自動作成に失敗しました：" + (err.message || err));
