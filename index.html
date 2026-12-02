@@ -2188,6 +2188,7 @@ function switchChatView(view){
   applyChatView();
   renderRoomTabs();
   if (view === "calendar"){
+    calState.periodStart = firstOpenPeriodStart();
     loadCalendar().catch((err) =>
       showErr("希望休の取得に失敗しました：" + (err.message || err)));
   }
@@ -2430,6 +2431,16 @@ async function sendMessage(){
 }
 
 /* ---- 希望休カレンダー ---- */
+function firstOpenPeriodStart(){
+  // 確定済みの期間を飛ばして、受付中の期間（いまは1/16〜）を最初に表示する
+  let ps = addMonths(periodStartOf(dateToStr(new Date())), 1);
+  for (let i = 0; i < 24; i++){
+    const ds = periodDates(ps);
+    if (ds[ds.length - 1] > KIBOU_FIXED_UNTIL) break;
+    ps = addMonths(ps, 1);
+  }
+  return ps;
+}
 async function loadCalendar(){
   const ps = calState.periodStart;
   const dates = periodDates(ps);
