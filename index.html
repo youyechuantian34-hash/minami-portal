@@ -2509,6 +2509,8 @@ function qaVisible(it){ return !QA_HIDDEN_CATS.includes(it.category); }
 function qaCategories(){
   const out = [];
   qaState.items.forEach((it) => { if (qaVisible(it) && !out.includes(it.category)) out.push(it.category); });
+  const pin = out.indexOf("資材販売");
+  if (pin > 0){ out.splice(pin, 1); out.unshift("資材販売"); }
   return out;
 }
 function renderQaControls(){
