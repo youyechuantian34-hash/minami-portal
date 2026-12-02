@@ -925,6 +925,9 @@ document.getElementById("btnFont").addEventListener("click", () => {
   fitHome();
 });
 applyFontMode();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.user) refreshBadges();
+});
 function renderHeader(){
   if (!state.user) return;
   $("hdrName").textContent = displayName(state.user);
@@ -1986,22 +1989,53 @@ function setTileBadge(id, n){
   el.classList.toggle("hidden", !n);
   el.textContent = n ? "全員宛て" + n + "件" : "";
 }
+function lastReadKey(){ return "prism_lastread_" + (state.user ? state.user.id : "0"); }
+function getLastRead(){
+  try {
+    const raw = localStorage.getItem(lastReadKey());
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  const init = { _init: Date.now() };
+  try { localStorage.setItem(lastReadKey(), JSON.stringify(init)); } catch (e) {}
+  return init;
+}
+function markRoomRead(room){
+  if (!state.user) return;
+  const lr = getLastRead();
+  lr[room] = Date.now();
+  try { localStorage.setItem(lastReadKey(), JSON.stringify(lr)); } catch (e) {}
+}
+function setAppBadge(n){
+  try {
+    if (!("setAppBadge" in navigator)) return;
+    if (n > 0) navigator.setAppBadge(n).catch(() => {});
+    else if ("clearAppBadge" in navigator) navigator.clearAppBadge().catch(() => {});
+  } catch (e) {}
+}
 async function refreshBadges(){
   if (!state.user || !sb) return;
   try {
-    const [bc, rd] = await Promise.all([
-      sb.from("chat_messages").select("id,room").eq("is_broadcast", true).neq("author_id", state.user.id),
-      sb.from("broadcast_reads").select("message_id").eq("employee_id", state.user.id),
-    ]);
-    if (bc.error || rd.error) return;
-    const readSet = new Set((rd.data || []).map((r) => r.message_id));
+    const lr = getLastRead();
+    const floorIso = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+    const { data, error } = await sb.from("chat_messages")
+      .select("id,room,created_at")
+      .neq("author_id", state.user.id)
+      .gt("created_at", floorIso)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (error) return;
     const counts = { shift: 0, zatsudan: 0, gyomu: 0 };
-    (bc.data || []).forEach((m) => {
-      if (!readSet.has(m.id) && counts[m.room] != null) counts[m.room]++;
+    (data || []).forEach((m) => {
+      const since = lr[m.room] != null ? lr[m.room] : (lr._init || 0);
+      if (new Date(m.created_at).getTime() > since) counts[m.room] = (counts[m.room] || 0) + 1;
     });
     state.unread = counts;
-    setTileBadge("badgeChat", counts.shift + counts.zatsudan);
-    setTileBadge("badgeNotice", counts.gyomu);
+    const chatN = (counts.shift || 0) + (counts.zatsudan || 0);
+    let gyomuN = counts.gyomu || 0;
+    Object.keys(counts).forEach((k) => { if (k.indexOf("gyomu-r") === 0) gyomuN += counts[k]; });
+    setTileBadge("badgeChat", chatN);
+    setTileBadge("badgeNotice", gyomuN);
+    setAppBadge(chatN + gyomuN);
     if (state.user && !$("scrChat").classList.contains("hidden")) renderRoomTabs();
   } catch (e) { /* バッジ更新の失敗は無視 */ }
 }
@@ -2093,6 +2127,7 @@ async function loadRoom(room){
   if (error) throw error;
   chatState.messages = data || [];
   await markReads(room);
+  markRoomRead(room);
   renderRoomTabs();
   renderTimeline();
   refreshBadges();
