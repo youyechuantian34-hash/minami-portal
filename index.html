@@ -270,6 +270,7 @@
   .bc-badge{background:var(--red); color:#fff; font-size:10px; font-weight:700; border-radius:4px; padding:1px 6px; margin-right:6px; vertical-align:1px;}
   .ho-title{font-weight:700; font-size:15px; color:var(--gold); margin:10px 2px 0;}
   .msg-time{font-size:10px; color:var(--muted); margin-top:2px; padding:0 4px;}
+  .msg-read{font-size:10px; color:var(--gold); margin-top:1px; padding:0 4px; cursor:pointer;}
   .msg-imgs img{width:104px; height:104px; object-fit:cover; border-radius:8px; margin:6px 6px 0 0; cursor:pointer;}
   .pinned{border:2px solid var(--red); border-radius:12px; padding:10px; margin-bottom:12px; background:#2a1518;}
   .pinned .msg-row{max-width:100%; margin-top:8px;}
@@ -2160,7 +2161,7 @@ async function markReads(room){
   if (!state.user) return;
   try {
     const { data, error } = await sb.from("chat_messages").select("id")
-      .eq("room", room).eq("is_broadcast", true).neq("author_id", state.user.id);
+      .eq("room", room).neq("author_id", state.user.id);
     if (error || !data || !data.length) return;
     const { data: rd } = await sb.from("broadcast_reads")
       .select("message_id").eq("employee_id", state.user.id);
@@ -2246,6 +2247,18 @@ async function loadRoom(room){
   if (error) throw error;
   chatState.messages = data || [];
   await markReads(room);
+  chatState.reads = {};
+  try {
+    const ids = (data || []).map((x) => x.id);
+    if (ids.length){
+      const { data: rd } = await sb.from("broadcast_reads")
+        .select("message_id,employee_id").in("message_id", ids);
+      (rd || []).forEach((r) => {
+        if (!chatState.reads[r.message_id]) chatState.reads[r.message_id] = new Set();
+        chatState.reads[r.message_id].add(r.employee_id);
+      });
+    }
+  } catch (e) { /* 既読表示の失敗は無視 */ }
   markRoomRead(room);
   renderRoomTabs();
   renderTimeline();
@@ -2275,7 +2288,13 @@ function buildMsgEl(m){
   }
   inner += "</div>";
   inner += '<div class="msg-time">' + fmtMsgTime(m.created_at) + "</div>";
+  const rn = (chatState.reads && chatState.reads[m.id]) ? chatState.reads[m.id].size : 0;
+  if (own) inner += '<div class="msg-read" data-mid="' + m.id + '">' + (rn ? "既読 " + rn : "未読") + "</div>";
+  else if (rn) inner += '<div class="msg-read" data-mid="' + m.id + '">既読 ' + rn + "</div>";
   row.innerHTML = inner;
+  row.querySelectorAll(".msg-read").forEach((el) => {
+    el.addEventListener("click", () => showReaders(m.id));
+  });
   row.querySelectorAll(".msg-imgs img").forEach((im) => {
     im.addEventListener("click", () => {
       openModal('<img src="' + im.src + '" style="width:100%; border-radius:10px;" alt="写真">'
@@ -2285,6 +2304,12 @@ function buildMsgEl(m){
   });
   attachLongPress(row, m);
   return row;
+}
+function showReaders(mid){
+  const set = (chatState.reads && chatState.reads[mid]) || new Set();
+  const names = Array.from(set).map((id) => { const e = empById(id); return e ? displayName(e) : "?"; });
+  showChoiceDialog("既読したメンバー（" + names.length + "人）\n" + (names.length ? names.join("\n") : "まだ誰も読んでいません"),
+    [{ key: "ok", label: "閉じる", cls: "primary" }]);
 }
 function renderTimeline(){
   const tl = $("timeline");
