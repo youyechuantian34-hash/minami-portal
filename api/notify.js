@@ -11,7 +11,7 @@ res.status(405).json({ error: "method not allowed"});
 return;
 }
 try {
-const { room, authorId, authorName, body, broadcast, adminOnly} = req.body || {};
+const { room, authorId, authorName, body, broadcast, adminOnly, onlyIds, mention} = req.body || {};
 const headers = {
 apikey: SUPABASE_KEY,
 Authorization: "Bearer " + SUPABASE_KEY,
@@ -33,6 +33,7 @@ if (!er.ok) throw new Error("employees fetch failed: " + er.status);
 const emps = await er.json();
 adminIds = new Set(emps.map((e) => e.id));
 }
+const onlySet = Array.isArray(onlyIds) && onlyIds.length ? new Set(onlyIds) : null;
 
 webpush.setVapidDetails(
 "mailto:youyechuantian34@gmail.com",
@@ -41,7 +42,7 @@ process.env.VAPID_PRIVATE_KEY
 );
 
 const roomName = ROOM_NAMES[room] || "ポータル";
-const title = (broadcast? "": "") + roomName + "｜" + (authorName || "") + "さん";
+const title = (mention ? "メンション｜" : "") + roomName + "｜" + (authorName || "") + "さん";
 const payload = JSON.stringify({
 title,
 body: (body && body.trim()? body.trim(): "写真が投稿されました").slice(0, 90),
@@ -51,7 +52,7 @@ url: "/",
 let sent = 0;
 await Promise.all(
 subs
-.filter((s) => s.employee_id!== authorId && (!adminIds || adminIds.has(s.employee_id)))
+.filter((s) => s.employee_id!== authorId && (!adminIds || adminIds.has(s.employee_id)) && (!onlySet || onlySet.has(s.employee_id)))
 .map(async (s) => {
 try {
 await webpush.sendNotification(

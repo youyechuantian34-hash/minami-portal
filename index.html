@@ -299,6 +299,8 @@
   .cal-cell.staged{border:2px solid #ffd94d; background:#ffd21f; color:#141414;}
   .cal-cell.req{background:#ffd21f; color:#141414;}
   .shift-notice{background:#ffd21f; color:#141414; font-weight:700; text-align:center; padding:10px 12px; border-radius:10px; margin:0 0 10px; font-size:16px;}
+  .mention{color:var(--gold); font-weight:700;}
+  .mention-pick.on{background:#ffd21f !important; color:#141414 !important; font-weight:700;}
   .shift-notice .sn-sub{display:block; font-size:12.5px; font-weight:600; margin-top:3px;}
   .cal-cell.removed{opacity:.55;}
   .cal-cell .dnum{font-weight:700;}
@@ -566,6 +568,7 @@
         <div id="imgPreview" class="img-preview"></div>
         <div class="compose-row">
           <button class="cbtn" id="btnPhoto" type="button">📷 写真</button>
+          <button class="cbtn" id="btnMention" type="button">＠ メンション</button>
           <label class="bc-toggle"><input type="checkbox" id="chkBroadcast"> 全員に発信</label>
         </div>
         <textarea id="chatInput" rows="2" placeholder="メッセージを入力"></textarea>
@@ -2219,7 +2222,7 @@ function buildMsgEl(m){
   if (!own) inner += '<div class="msg-name">' + esc(au ? displayName(au) : "?") + "</div>";
   inner += '<div class="bubble' + (m.is_broadcast ? " broadcast" : "") + '">'
     + (m.is_broadcast ? '<span class="bc-badge">全員</span>' : "")
-    + (m.body ? "<span>" + esc(m.body).replace(/\n/g, "<br>") + "</span>" : "");
+    + (m.body ? "<span>" + bodyHtml(m.body) + "</span>" : "");
   const imgs = Array.isArray(m.images) ? m.images : [];
   if (imgs.length){
     inner += '<div class="msg-imgs">';
@@ -2999,6 +3002,18 @@ function wireEvents(){
     }
   });
   $("btnSend").addEventListener("click", sendMessage);
+  $("btnMention").addEventListener("click", async () => {
+    const ids = await openMentionPicker();
+    if (!ids) return;
+    const ta = $("chatInput");
+    let v = ta.value;
+    state.employees.forEach((e) => {
+      v = v.split(mentionToken(e) + " ").join("").split(mentionToken(e)).join("");
+    });
+    const toks = ids.map((id) => empById(id)).filter(Boolean).map((e) => mentionToken(e));
+    ta.value = (toks.length ? toks.join(" ") + " " : "") + v.trim();
+    ta.focus();
+  });
   $("btnPhoto").addEventListener("click", () => $("filePhoto").click());
   $("filePhoto").addEventListener("change", (ev) => {
     onPhotoFiles(ev.target.files);
@@ -3122,14 +3137,60 @@ function notifyAdminsKibou(added, removed){
   } catch (e) { /* 通知の失敗で登録を止めない */ }
 }
 
+function mentionToken(e){ return "@" + e.name.replace(/[\s　]/g, ""); }
+function parseMentions(body){
+  if (!body) return [];
+  const ids = [];
+  state.employees.forEach((e) => {
+    if (state.user && e.id === state.user.id) return;
+    if (body.includes(mentionToken(e))) ids.push(e.id);
+  });
+  return ids;
+}
+function bodyHtml(body){
+  let h = esc(body);
+  const toks = state.employees.map((e) => mentionToken(e)).sort((a, b) => b.length - a.length);
+  toks.forEach((t) => {
+    if (h.includes(t)) h = h.split(t).join('<span class="mention">' + t + "</span>");
+  });
+  return h.replace(/\n/g, "<br>");
+}
+function openMentionPicker(){
+  const others = state.employees.filter((e) => !state.user || e.id !== state.user.id);
+  const sel = new Set(parseMentions($("chatInput").value));
+  return new Promise((resolve) => {
+    const root = document.createElement("div");
+    root.className = "modal-bg";
+    root.style.zIndex = "200";
+    let btns = "";
+    others.forEach((e) => {
+      btns += '<button class="ghost mention-pick' + (sel.has(e.id) ? " on" : "") + '" data-id="' + e.id + '" style="margin:4px 4px 0 0;">' + esc(displayName(e)) + "</button>";
+    });
+    root.innerHTML = '<div class="modal"><p style="margin:4px 0 6px; font-weight:600;">メンションする人（通知はこの人だけに届きます）</p><div>' + btns + "</div>"
+      + '<button class="primary" data-act="ok" style="margin-top:12px;">決定</button> '
+      + '<button class="ghost" data-act="cancel" style="margin-top:12px;">キャンセル</button></div>';
+    document.body.appendChild(root);
+    root.querySelectorAll(".mention-pick").forEach((b) => {
+      b.addEventListener("click", () => {
+        const id = Number(b.dataset.id);
+        if (sel.has(id)){ sel.delete(id); b.classList.remove("on"); }
+        else { sel.add(id); b.classList.add("on"); }
+      });
+    });
+    root.querySelector('[data-act="ok"]').addEventListener("click", () => { root.remove(); resolve([...sel]); });
+    root.querySelector('[data-act="cancel"]').addEventListener("click", () => { root.remove(); resolve(null); });
+  });
+}
 function notifyOthers(body, broadcast){
   try {
+    const onlyIds = parseMentions(body || "");
     fetch("/api/notify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         room: chatState.room, authorId: state.user.id,
         authorName: state.user.name, body: body || "", broadcast: !!broadcast,
+        ...(onlyIds.length ? { onlyIds: onlyIds, mention: true } : {}),
       }),
     }).catch(() => {});
   } catch (e) { /* 通知の失敗で投稿を止めない */ }
