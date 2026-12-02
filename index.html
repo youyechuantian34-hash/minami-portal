@@ -1182,7 +1182,9 @@ function renderPersonAxis(){
 function renderRouteAxis(){
   const dates = periodDates(state.periodStart);
   let html = '<div class="tbl-wrap"><table class="roster"><thead><tr><th class="name-col">路線</th>' + dayHeadCells(dates) + "</tr></thead><tbody>";
+  const hasDec = dates.some((d) => parseDateStr(d).m === 12);
   state.routes.forEach((r) => {
+    if (isFreeRoute(r) && !hasDec) return; // フリー・フリー2は12月だけ表示
     html += '<tr><td class="name-col">' + esc(r.name) + '<span class="tm" style="display:block;font-size:10px;color:var(--muted);">' + shortTime(r.end_min) + "〜" + shortTime(r.end_max) + "</span></td>";
     dates.forEach((d) => {
       const asg = assignmentAt(d, r.id);
@@ -1384,6 +1386,7 @@ function openCellEditor(empId, date){
   const p = parseDateStr(date);
   let opts = "";
   state.routes.forEach((r) => {
+    if (isFreeRoute(r) && parseDateStr(date).m !== 12) return; // フリー・フリー2は12月だけ表示
     const ok = canDrive(empId, r.id);
     opts += '<button class="opt" data-route="' + r.id + '">' + esc(r.name) + (ok ? "" : ' <span class="w">⚠担当外</span>') + "</button>";
   });
@@ -1524,6 +1527,7 @@ function openDayEditor(date){
   dayEditing = { date: date };
   let rows = "";
   state.routes.forEach((r) => {
+    if (isFreeRoute(r) && parseDateStr(date).m !== 12) return; // フリー・フリー2は12月だけ表示
     const asg = assignmentAt(date, r.id);
     const capable = state.employees.filter((e) => canDrive(e.id, r.id));
     const others = state.employees.filter((e) => !canDrive(e.id, r.id));
