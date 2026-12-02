@@ -582,7 +582,7 @@
           <button class="cbtn" id="btnCalNext">次の期間 →</button>
         </div>
         <p class="note">自分の希望休の日をタップして選び、「勤務表に反映する」を押すと登録されます。タップしただけでは登録されません。</p>
-        <div id="calFixedNote" class="cal-fixed-note hidden">1月15日までの勤務はすでに確定しています。変更が必要な場合は、管理者の中田に報告してください。</div>
+        <div id="calFixedNote" class="cal-fixed-note hidden">1月15日までの勤務はすでに確定しています。変更が必要な場合は、管理者の中田さんに報告してください。</div>
         <div id="calGrid" class="cal-grid"></div>
         <p class="note" id="calMsg" style="margin-top:10px;"></p>
         <button class="primary" id="btnCalReflect">勤務表に反映する</button>
@@ -2490,7 +2490,7 @@ function renderCalendar(){
       const d = c.dataset.caldate;
       if (calState.staged.has(d)) calState.staged.delete(d);
       else if (d <= KIBOU_FIXED_UNTIL){
-        showChoiceDialog("その日はすでに決まってます。\n変更が必要ならば管理者の中田に報告してください",
+        showChoiceDialog("その日はすでに決まってます。\n変更が必要ならば管理者の中田さんに報告してください",
           [{ key: "ok", label: "分かりました", cls: "primary" }]);
         return;
       }
