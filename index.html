@@ -187,6 +187,7 @@
   td.cell .tm{display:block; font-size:10px; color:var(--muted);}
   td.cell .mn{display:inline-block; font-size:9px; color:var(--gold); border:1px solid var(--gold2); border-radius:4px; padding:0 3px; margin-top:1px;}
   td.kibou{background:#ffd21f; color:#141414; font-weight:700;}
+  td.kiboufix{font-weight:700;}
   td.nenkyu{color:#ffb3b3; font-weight:600;}
   td.off{color:var(--muted);}
   .sunhol{color:var(--red); font-weight:700;}
@@ -1183,7 +1184,7 @@ function renderPersonAxis(){
       const off = offAt(e.id, d);
       const asg = assignmentOf(e.id, d);
       let cls = "cell", inner = "";
-      if (off && off.kind === "kibou"){ cls += " kibou"; inner = "◎"; }
+      if (off && off.kind === "kibou"){ cls += (d > KIBOU_FIXED_UNTIL ? " kibou" : " kiboufix"); inner = "◎"; }
       else if (off && off.kind === "nenkyu"){ cls += " nenkyu"; inner = "年休"; }
       else if (asg){
         const r = routeById(asg.route_id);
@@ -1342,7 +1343,7 @@ function renderPrintArea(){
       const off = offAt(e.id, d);
       const asg = assignmentOf(e.id, d);
       let cls = "cell", inner = "";
-      if (off && off.kind === "kibou"){ cls += " kibou"; inner = "◎"; }
+      if (off && off.kind === "kibou"){ cls += (d > KIBOU_FIXED_UNTIL ? " kibou" : " kiboufix"); inner = "◎"; }
       else if (off && off.kind === "nenkyu"){ cls += " nenkyu"; inner = "年休"; }
       else if (asg){
         const r = routeById(asg.route_id);
