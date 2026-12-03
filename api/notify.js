@@ -3,7 +3,7 @@ const webpush = require("web-push");
 const SUPABASE_URL = "https://hsogdrmlonuxtknbwkuu.supabase.co";
 const SUPABASE_KEY = "sb_publishable_H6ZG7ir86f_3QVaVW4wBBQ_mncFYtKg";
 
-const ROOM_NAMES = { shift: "シフト相談", zatsudan: "雑談", gyomu: "業務連絡", kibou: "希望休"};
+const ROOM_NAMES = { shift: "メッセージ", zatsudan: "雑談", gyomu: "業務連絡", kibou: "希望休"};
 
 module.exports = async (req, res) => {
 if (req.method!== "POST") {
