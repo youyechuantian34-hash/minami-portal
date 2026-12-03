@@ -513,7 +513,7 @@
       <button class="cbtn" id="btnPushBanner" style="width:100%; padding:12px; font-size:15px; font-weight:700;">通知をオンにする</button>
     </div>
     <div class="tiles">
-      <button class="tile" data-goto="chat"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>チャット<span class="sub">シフト相談・雑談</span><span class="tile-badge hidden" id="badgeChat"></span></button>
+      <button class="tile" data-goto="chat"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>チャット<span class="sub">シフト相談</span><span class="tile-badge hidden" id="badgeChat"></span></button>
       <button class="tile" data-goto="notice"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-6-4 14-6-4-3 4v-5L3 11z"/><path d="M11 15l4-6"/></svg></span>業務連絡<span class="sub">お知らせ</span><span class="tile-badge hidden" id="badgeNotice"></span></button>
       <button class="tile" data-goto="roster"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span>勤務表<span class="sub">シフト表</span></button>
       <button class="tile" data-goto="qa"><span class="ic">?</span>Q&amp;A<span class="sub">よくある質問</span></button>
@@ -2086,7 +2086,6 @@ const KIBOU_FIXED_UNTIL = "2027-01-15"; // この日までの勤務は確定済�
 state.unread = { shift: 0, zatsudan: 0, gyomu: 0 };
 const CHAT_ROOMS = [
   { id: "shift", label: "シフト相談" },
-  { id: "zatsudan", label: "雑談" },
 ];
 function isHandoverRoom(room){ return typeof room === "string" && room.indexOf("gyomu-r") === 0; }
 function handoverRouteOf(room){
@@ -2141,7 +2140,7 @@ async function refreshBadges(){
       if (new Date(m.created_at).getTime() > since) counts[m.room] = (counts[m.room] || 0) + 1;
     });
     state.unread = counts;
-    const chatN = (counts.shift || 0) + (counts.zatsudan || 0);
+    const chatN = counts.shift || 0;
     let gyomuN = counts.gyomu || 0;
     Object.keys(counts).forEach((k) => { if (k.indexOf("gyomu-r") === 0) gyomuN += counts[k]; });
     setTileBadge("badgeChat", chatN);
