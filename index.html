@@ -2217,7 +2217,10 @@ function renderRoomTabs(){
     b.className = "cbtn" + (chatState.room === r.id ? " on" : "");
     const n = state.unread[r.id] || 0;
     b.innerHTML = esc(r.label) + (n ? ' <span class="rbadge">全員宛て' + n + "件</span>" : "");
-    b.addEventListener("click", () => { if (chatState.room !== r.id) switchRoom(r.id); });
+    b.addEventListener("click", () => {
+      if (chatState.room !== r.id) switchRoom(r.id);
+      else if (chatState.view !== "messages") switchChatView("messages");
+    });
     wrap.appendChild(b);
   });
   const isShift = chatState.kind === "chat" && chatState.room === "shift";
