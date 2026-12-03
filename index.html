@@ -849,7 +849,7 @@ function show(id){
   $("appHeader").classList.toggle("hidden", id === "scrLogin" || !state.user);
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); }
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -2203,6 +2203,23 @@ async function syncBadges(playSound){
 setInterval(() => {
   if (!document.hidden && state.user) syncBadges(true);
 }, 30000);
+let rtChannel = null;
+function startRealtime(){
+  if (rtChannel || !sb || !state.user) return;
+  try {
+    rtChannel = sb.channel("portal-chat-live")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_messages" }, (payload) => {
+        if (!state.user) return;
+        const m = payload.new || {};
+        if (!m || m.author_id === state.user.id) return;
+        if (!$("scrChat").classList.contains("hidden") && chatState.view === "messages" && chatState.room === m.room){
+          loadRoom(chatState.room).catch(() => {});
+        }
+        syncBadges(true);
+      })
+      .subscribe();
+  } catch (e) { /* Realtimeが使えない環境では30秒ポーリングで継続 */ }
+}
 async function markReads(room){
   if (!state.user) return;
   try {
