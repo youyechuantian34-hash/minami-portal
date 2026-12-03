@@ -838,7 +838,14 @@ async function loadRosterData(){
   if (asg.error) throw asg.error;
   if (off.error) throw off.error;
   state.allAssignments = asg.data; state.allOffs = off.data;
+  state.summaryOverrides = {};
+  try {
+    const ov = await sb.from("period_summary_overrides").select("*");
+    if (!ov.error) (ov.data || []).forEach((r) => { state.summaryOverrides[r.period_start + ":" + r.employee_id] = r; });
+  } catch (e) { /* 集計上書きテーブル未作成の間は上書きなしとして扱う */ }
 }
+function summaryOverride(ps, empId){ return (state.summaryOverrides || {})[ps + ":" + empId] || null; }
+function fmtDayDiff(v){ return v > 0 ? "+" + v : String(v).replace("-", "\u2212"); }
 function assignmentAt(date, routeId){ return state.allAssignments.find((a) => a.date === date && a.route_id === routeId) || null; }
 function assignmentOf(empId, date){ return state.allAssignments.find((a) => a.employee_id === empId && a.date === date) || null; }
 function offAt(empId, date){ return state.allOffs.find((o) => o.employee_id === empId && o.date === date) || null; }
@@ -1297,25 +1304,31 @@ function renderSummary(){
   const periodsWithData = [...new Set(state.allAssignments.map((a) => a.period_start))]
     .filter((p) => p <= ps).sort();
   const regulars = state.employees.filter((e) => !e.is_support);
+  const paperMode = regulars.some((e) => summaryOverride(ps, e.id));
   let html = '<div class="card" style="margin-top:12px;"><h3 style="margin:0 0 4px;">集計（正社員）</h3>'
     + '<p class="note">単月の計画労働時間：' + (plan != null ? fmtHM(plan) : "未設定") + "　／　労働時間＝退勤 − 8:00 − 休憩1時間</p>"
     + '<div class="sum-scroll"><table class="sum"><thead><tr>'
-    + "<th class='nm'>名前</th><th>単月 時間</th><th>単月 時間差</th><th>出勤</th><th>公休</th><th>希望休</th><th>年休</th>"
-    + "<th>累計 時間差</th><th>累計 公休</th><th>累計 年休</th></tr></thead><tbody>";
+    + "<th class='nm'>名前</th><th>単月 時間</th><th>単月 時間差</th>" + (paperMode ? "<th>超勤</th>" : "") + "<th>出勤</th><th>公休</th><th>希望休</th><th>年休</th>"
+    + "<th>累計 時間差</th><th>" + (paperMode ? "累計 公休差" : "累計 公休") + "</th><th>累計 年休</th></tr></thead><tbody>";
   regulars.forEach((e) => {
     const s = periodStats(e.id, ps);
+    const ov = summaryOverride(ps, e.id);
     let cumDiff = 0, cumDiffAny = false, cumKoukyu = 0, cumNenkyu = 0;
-    periodsWithData.forEach((p) => {
-      const st = periodStats(e.id, p);
-      if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
-      cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
-    });
+    if (!ov){
+      periodsWithData.forEach((p) => {
+        const st = periodStats(e.id, p);
+        if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
+        cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
+      });
+    }
     html += "<tr><td class='nm'>" + esc(e.name) + "</td>"
-      + "<td>" + fmtHM(s.work) + "</td>"
-      + "<td>" + (s.diff != null ? fmtDiff(s.diff) : "—") + "</td>"
+      + "<td>" + fmtHM(ov ? ov.hours_min : s.work) + "</td>"
+      + "<td>" + (ov ? (plan != null ? fmtDiff(ov.hours_min - plan) : "—") : (s.diff != null ? fmtDiff(s.diff) : "—")) + "</td>"
+      + (paperMode ? "<td>" + (ov ? fmtHM(ov.overtime_min) : "—") + "</td>" : "")
       + "<td>" + s.shukkin + "</td><td>" + s.koukyu + "</td><td>" + s.kibou + "</td><td>" + s.nenkyu + "</td>"
-      + "<td>" + (cumDiffAny ? fmtDiff(cumDiff) : "—") + "</td>"
-      + "<td>" + cumKoukyu + "</td><td>" + cumNenkyu + "</td></tr>";
+      + "<td>" + (ov ? fmtDiff(ov.cum_diff_min) : (cumDiffAny ? fmtDiff(cumDiff) : "—")) + "</td>"
+      + "<td>" + (ov ? fmtDayDiff(ov.cum_koukyu_diff) : (paperMode ? "—" : cumKoukyu)) + "</td>"
+      + "<td>" + (ov ? ov.cum_nenkyu : cumNenkyu) + "</td></tr>";
   });
   html += "</tbody></table></div></div>";
   area.innerHTML = html;
@@ -1332,11 +1345,12 @@ function renderPrintArea(){
     .filter((p) => p <= ps).sort();
   const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
   const p0 = parseDateStr(dates[0]), p1 = parseDateStr(dates[dates.length - 1]);
+  const paperMode = ordered.some((e) => summaryOverride(ps, e.id));
   let html = '<div class="print-title">勤務表（' + p0.y + "年" + p0.m + "月" + p0.d + "日〜" + p1.m + "月" + p1.d + "日）</div>"
     + '<p class="print-note">単月の計画労働時間：' + (plan != null ? fmtHM(plan) : "未設定") + "　／　労働時間＝退勤 − 8:00 − 休憩1時間</p>"
     + '<table class="roster"><thead><tr><th class="name-col">名前</th>' + dayHeadCells(dates)
-    + "<th class='sum'>単月 時間</th><th class='sum'>単月 時間差</th><th class='sum'>出勤</th><th class='sum'>公休</th><th class='sum'>希望休</th><th class='sum'>年休</th>"
-    + "<th class='sum'>累計 時間差</th><th class='sum'>累計 公休</th><th class='sum'>累計 年休</th></tr></thead><tbody>";
+    + "<th class='sum'>単月 時間</th><th class='sum'>単月 時間差</th>" + (paperMode ? "<th class='sum'>超勤</th>" : "") + "<th class='sum'>出勤</th><th class='sum'>公休</th><th class='sum'>希望休</th><th class='sum'>年休</th>"
+    + "<th class='sum'>累計 時間差</th><th class='sum'>" + (paperMode ? "累計 公休差" : "累計 公休") + "</th><th class='sum'>累計 年休</th></tr></thead><tbody>";
   ordered.forEach((e) => {
     html += '<tr><td class="name-col">' + esc(displayName(e)) + "</td>";
     dates.forEach((d) => {
@@ -1354,20 +1368,25 @@ function renderPrintArea(){
       html += '<td class="' + cls + '">' + inner + "</td>";
     });
     if (e.is_support){
-      html += "<td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td><td class='sum'>—</td>";
+      for (let i = 0; i < (paperMode ? 10 : 9); i++) html += "<td class='sum'>—</td>";
     } else {
       const s = periodStats(e.id, ps);
+      const ov = summaryOverride(ps, e.id);
       let cumDiff = 0, cumDiffAny = false, cumKoukyu = 0, cumNenkyu = 0;
-      periodsWithData.forEach((p) => {
-        const st = periodStats(e.id, p);
-        if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
-        cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
-      });
-      html += "<td class='sum'>" + fmtHM(s.work) + "</td>"
-        + "<td class='sum'>" + (s.diff != null ? fmtDiff(s.diff) : "—") + "</td>"
+      if (!ov){
+        periodsWithData.forEach((p) => {
+          const st = periodStats(e.id, p);
+          if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
+          cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
+        });
+      }
+      html += "<td class='sum'>" + fmtHM(ov ? ov.hours_min : s.work) + "</td>"
+        + "<td class='sum'>" + (ov ? (plan != null ? fmtDiff(ov.hours_min - plan) : "—") : (s.diff != null ? fmtDiff(s.diff) : "—")) + "</td>"
+        + (paperMode ? "<td class='sum'>" + (ov ? fmtHM(ov.overtime_min) : "—") + "</td>" : "")
         + "<td class='sum'>" + s.shukkin + "</td><td class='sum'>" + s.koukyu + "</td><td class='sum'>" + s.kibou + "</td><td class='sum'>" + s.nenkyu + "</td>"
-        + "<td class='sum'>" + (cumDiffAny ? fmtDiff(cumDiff) : "—") + "</td>"
-        + "<td class='sum'>" + cumKoukyu + "</td><td class='sum'>" + cumNenkyu + "</td>";
+        + "<td class='sum'>" + (ov ? fmtDiff(ov.cum_diff_min) : (cumDiffAny ? fmtDiff(cumDiff) : "—")) + "</td>"
+        + "<td class='sum'>" + (ov ? fmtDayDiff(ov.cum_koukyu_diff) : (paperMode ? "—" : cumKoukyu)) + "</td>"
+        + "<td class='sum'>" + (ov ? ov.cum_nenkyu : cumNenkyu) + "</td>";
     }
     html += "</tr>";
   });
