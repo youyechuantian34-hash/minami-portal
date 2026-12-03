@@ -2353,6 +2353,12 @@ function buildMsgEl(m){
       $("imgClose").addEventListener("click", closeModal);
     });
   });
+  if (!own){
+    row.addEventListener("click", (ev) => {
+      if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read")) return;
+      addMentionByTap(m.author_id);
+    });
+  }
   attachLongPress(row, m);
   return row;
 }
@@ -3373,6 +3379,15 @@ function notifyAdminsKibou(added, removed){
 }
 
 function mentionToken(e){ return "@" + e.name.replace(/[\s　]/g, ""); }
+function addMentionByTap(empId){
+  if (!state.user || empId === state.user.id) return;
+  const e = empById(empId);
+  if (!e) return;
+  const ta = $("chatInput");
+  if (parseMentions(ta.value).indexOf(empId) >= 0){ ta.focus(); return; }
+  ta.value = mentionToken(e) + " " + ta.value.trim();
+  ta.focus();
+}
 function parseMentions(body){
   if (!body) return [];
   const ids = [];
