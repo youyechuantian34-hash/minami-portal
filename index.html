@@ -695,6 +695,21 @@
       <button class="cbtn" id="btnCheck">チェック</button>
       <button class="cbtn" id="btnVersions">前に戻る</button>
       <button class="cbtn" id="btnCsv">CSV</button>
+      <button class="cbtn" id="btnPhotoAdd">写真で追加</button>
+    </div>
+    <div class="card no-print hidden" id="photoAddPanel" style="margin-bottom:10px;">
+      <h3 style="margin:0 0 6px;">希望休を写真で追加</h3>
+      <p class="note">希望休だけを○で手書きした紙の勤務表の写真を選んで登録してください。30分ごとに自動で読み取り、希望休として登録されます。希望休カレンダーで入力された分と合わせて、勤務表に反映されます。読み取り結果は百花から報告します。</p>
+      <p class="note" id="photoAddPeriod" style="font-weight:700;"></p>
+      <div id="photoAddPreview" class="img-preview"></div>
+      <div class="controls">
+        <button class="cbtn" id="btnPhotoAddPick" type="button">📷 写真を選ぶ</button>
+        <button class="cbtn" id="btnPhotoAddSend" type="button">登録する</button>
+      </div>
+      <p class="note" id="photoAddMsg" style="margin-top:8px;"></p>
+      <input type="file" id="fileKibouPhoto" accept="image/*" multiple class="hidden">
+      <h4 style="margin:14px 0 4px;">登録済みの写真</h4>
+      <div id="photoAddList"></div>
     </div>
     <div id="rosterArea"></div>
     <div id="summaryArea"></div>
@@ -2538,6 +2553,116 @@ async function sendMessage(){
   }
 }
 
+/* ---- 希望休を写真で追加（勤務表） ---- */
+const kibouPhotoState = { images: [] };
+function renderKibouPhotoPreview(){
+  const pv = $("photoAddPreview");
+  pv.innerHTML = "";
+  kibouPhotoState.images.forEach((src, i) => {
+    const d = document.createElement("div");
+    d.className = "pv";
+    d.innerHTML = '<img src="' + src + '" alt="添付写真"><button type="button" aria-label="取り消し">×</button>';
+    d.querySelector("button").addEventListener("click", () => {
+      kibouPhotoState.images.splice(i, 1);
+      renderKibouPhotoPreview();
+    });
+    pv.appendChild(d);
+  });
+}
+async function onKibouPhotoFiles(files){
+  const list = Array.from(files || []);
+  for (const f of list){
+    if (kibouPhotoState.images.length >= 3){
+      $("photoAddMsg").textContent = "写真は最大3枚までです。";
+      break;
+    }
+    try {
+      kibouPhotoState.images.push(await processImageFile(f));
+    } catch (e) {
+      $("photoAddMsg").textContent = "写真の読み込みに失敗しました。";
+    }
+  }
+  renderKibouPhotoPreview();
+}
+function photoPeriodText(){
+  const ds = periodDates(state.periodStart);
+  return ds[0] + "〜" + ds[ds.length - 1];
+}
+async function loadKibouPhotoList(){
+  const wrap = $("photoAddList");
+  try {
+    const { data, error } = await sb.from("chat_messages")
+      .select("id,created_at,author_id,body,images")
+      .eq("room", "kibou-photo")
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (error) throw error;
+    if (!data || !data.length){
+      wrap.innerHTML = '<p class="note">まだ写真は登録されていません。</p>';
+      return;
+    }
+    wrap.innerHTML = "";
+    data.forEach((m) => {
+      const au = empById(m.author_id);
+      const d = new Date(m.created_at);
+      const head = document.createElement("p");
+      head.className = "note";
+      head.style.margin = "8px 0 2px";
+      head.textContent = (au ? displayName(au) : "?") + "・" + d.getFullYear() + "/" + pad2(d.getMonth() + 1) + "/" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + (m.body ? "（" + m.body + "）" : "");
+      wrap.appendChild(head);
+      const row = document.createElement("div");
+      row.className = "msg-imgs";
+      (Array.isArray(m.images) ? m.images : []).forEach((src) => {
+        const im = document.createElement("img");
+        im.src = src; im.alt = "登録済みの写真";
+        im.addEventListener("click", () => {
+          openModal('<img src="' + im.src + '" style="width:100%; border-radius:10px;" alt="写真">'
+            + '<button class="ghost" id="imgClose" style="margin-top:10px;">閉じる</button>');
+          $("imgClose").addEventListener("click", closeModal);
+        });
+        row.appendChild(im);
+      });
+      wrap.appendChild(row);
+    });
+  } catch (e) {
+    wrap.innerHTML = '<p class="note">登録済みの写真を取得できませんでした。</p>';
+  }
+}
+function togglePhotoAddPanel(){
+  const p = $("photoAddPanel");
+  const open = p.classList.contains("hidden");
+  p.classList.toggle("hidden", !open);
+  if (open){
+    $("photoAddPeriod").textContent = "表示中の期間：" + photoPeriodText() + "（対象期間は紙の表から読み取ります）";
+    $("photoAddMsg").textContent = "";
+    loadKibouPhotoList();
+  }
+}
+async function sendKibouPhoto(){
+  if (!kibouPhotoState.images.length){
+    $("photoAddMsg").textContent = "先に写真を選んでください。";
+    return;
+  }
+  const btn = $("btnPhotoAddSend");
+  btn.disabled = true; btn.textContent = "登録中…";
+  try {
+    const { error } = await sb.from("chat_messages").insert({
+      room: "kibou-photo", author_id: state.user.id,
+      body: "希望休写真（" + photoPeriodText() + "表示中）",
+      is_broadcast: false, images: kibouPhotoState.images.slice(),
+    });
+    if (error) throw error;
+    kibouPhotoState.images = [];
+    renderKibouPhotoPreview();
+    $("photoAddMsg").textContent = "登録しました。読み取りは30分以内に自動で行われます。";
+    loadKibouPhotoList();
+  } catch (err) {
+    showErr("写真の登録に失敗しました：" + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = "登録する";
+  }
+}
+
 /* ---- 希望休カレンダー ---- */
 function firstOpenPeriodStart(){
   // 確定済みの期間を飛ばして、受付中の期間（いまは1/16〜）を最初に表示する
@@ -3120,6 +3245,10 @@ function wireEvents(){
     ta.focus();
   });
   $("btnPhoto").addEventListener("click", () => $("filePhoto").click());
+  $("btnPhotoAdd").addEventListener("click", togglePhotoAddPanel);
+  $("btnPhotoAddPick").addEventListener("click", () => $("fileKibouPhoto").click());
+  $("fileKibouPhoto").addEventListener("change", (e) => { onKibouPhotoFiles(e.target.files); e.target.value = ""; });
+  $("btnPhotoAddSend").addEventListener("click", sendKibouPhoto);
   $("filePhoto").addEventListener("change", (ev) => {
     onPhotoFiles(ev.target.files);
     ev.target.value = "";
