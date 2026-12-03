@@ -699,7 +699,7 @@
     </div>
     <div class="card no-print hidden" id="photoAddPanel" style="margin-bottom:10px;">
       <h3 style="margin:0 0 6px;">希望休を写真で追加</h3>
-      <p class="note">希望休だけを○で手書きした紙の勤務表の写真を選んで登録してください。30分ごとに自動で読み取り、希望休として登録されます。希望休カレンダーで入力された分と合わせて、勤務表に反映されます。読み取り結果は百花から報告します。</p>
+      <p class="note">希望休だけを○で手書きした紙の勤務表の写真を選んで登録してください。登録するとすぐに自動で読み取り、希望休として登録されます。希望休カレンダーで入力された分と合わせて、勤務表に反映されます。</p>
       <p class="note" id="photoAddPeriod" style="font-weight:700;"></p>
       <div id="photoAddPreview" class="img-preview"></div>
       <div class="controls">
@@ -2654,7 +2654,7 @@ async function sendKibouPhoto(){
     if (error) throw error;
     kibouPhotoState.images = [];
     renderKibouPhotoPreview();
-    $("photoAddMsg").textContent = "登録しました。読み取りは30分以内に自動で行われます。";
+    $("photoAddMsg").textContent = "登録しました。まもなく自動で読み取ります。";
     loadKibouPhotoList();
   } catch (err) {
     showErr("写真の登録に失敗しました：" + (err.message || err));
