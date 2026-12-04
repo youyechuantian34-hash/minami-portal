@@ -118,13 +118,15 @@
   /* 文字大きめモード（画面表示のみ・印刷は変わらない） */
   @media screen{
     html.big body{font-size:19px;}
-    html.big header .ttl{font-size:19px;}
+    html.big header{flex-wrap:wrap; row-gap:6px;}
+    html.big header .who{flex-wrap:wrap; row-gap:6px;}
+    html.big header .ttl{font-size:18px;}
     html.big .note{font-size:16px;}
     html.big .err, html.big .warn{font-size:16px;}
     html.big .tile{font-size:22px;}
     html.big .tile .sub{font-size:15px;}
     html.big .name-btn{font-size:20px;}
-    html.big .hbtn{font-size:16px;}
+    html.big .hbtn{font-size:16px; padding:6px 8px;}
     html.big .cbtn{font-size:17px;}
     html.big .mini{font-size:15px;}
     html.big .back-btn{font-size:18px;}
