@@ -3230,7 +3230,7 @@ async function openRoster(){
 }
 function wireEvents(){
   $("btnSwitch").addEventListener("click", logout);
-  $("btnPush").addEventListener("click", enablePush);
+  $("btnPush").addEventListener("click", togglePush);
   $("btnPushBanner").addEventListener("click", enablePush);
   document.querySelectorAll("[data-back]").forEach((b) => b.addEventListener("click", goHome));
   document.querySelectorAll("[data-goto]").forEach((b) => {
@@ -3381,8 +3381,10 @@ async function refreshPushUI(){
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (sub){
-      btn.textContent = "通知はオンです";
-      note.textContent = "チャットや業務連絡の投稿が、このスマホに通知されます。";
+      btn.disabled = false;
+      btn.textContent = "通知をオフにする";
+      btn.classList.add("on");
+      note.textContent = "現在オンです。チャットや業務連絡の投稿が、このスマホに通知されます。止めたいときは上のボタンを押してください。";
       if (banner) banner.classList.add("hidden");
     } else if (Notification.permission === "denied"){
       btn.disabled = true; btn.textContent = "通知がブロックされています";
@@ -3390,6 +3392,10 @@ async function refreshPushUI(){
       if (banner) banner.classList.add("hidden");
     } else {
       // 未設定ならホーム上部にバナーで案内（タップ1回＋許可で完了）
+      btn.disabled = false;
+      btn.textContent = "投稿の通知をオンにする";
+      btn.classList.remove("on");
+      note.textContent = "チャットや業務連絡の投稿を、このスマホに通知します。iPhoneの方は、ホーム画面に追加したアイコンから開いてください。";
       if (banner) banner.classList.remove("hidden");
     }
   } catch (e) { /* 状態表示だけなので失敗しても無視 */ }
@@ -3430,6 +3436,31 @@ async function enablePush(){
     btn.disabled = false; btn.textContent = "投稿の通知をオンにする";
     note.textContent = "設定に失敗しました：（" + (e.message || e) + "）ホーム画面のアイコンから開いて試してください。";
   }
+}
+async function disablePush(){
+  const btn = $("btnPush"), note = $("pushNote");
+  try {
+    btn.disabled = true; btn.textContent = "設定中…";
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub){
+      await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+      await sub.unsubscribe();
+    }
+    note.textContent = "通知をオフにしました。また受け取りたいときは、上のボタンでオンにできます。";
+  } catch (e) {
+    note.textContent = "オフに失敗しました：（" + (e.message || e) + "）";
+  } finally {
+    btn.disabled = false;
+    refreshPushUI();
+  }
+}
+async function togglePush(){
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) disablePush(); else enablePush();
+  } catch (e) { enablePush(); }
 }
 function notifyAdminsKibou(added, removed){
   try {
