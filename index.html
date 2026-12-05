@@ -2495,8 +2495,8 @@ function attachLongPress(el, m){
   }, true);
 }
 async function onLongPressMsg(m){
-  if (!state.user || m.author_id !== state.user.id){
-    await showChoiceDialog("自分の投稿だけ削除できます。",
+  if (!state.user || !state.user.is_admin){
+    await showChoiceDialog("投稿の削除は管理者だけができます。",
       [{ key: "ok", label: "OK", cls: "primary" }]);
     return;
   }
@@ -3444,8 +3444,13 @@ async function disablePush(){
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (sub){
-      await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
-      await sub.unsubscribe();
+      // 先に端末側の購読を解除する（DB削除に失敗してもオフ状態になるように）
+      try { await sub.unsubscribe(); } catch (e) {}
+      // サーバ側の登録はベストエフォートで削除（残っても次回プッシュ時の404/410で自動削除される）
+      try {
+        const { error } = await sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+        if (error) throw error;
+      } catch (e) { /* オフ自体は成立しているので無視 */ }
     }
     note.textContent = "通知をオフにしました。また受け取りたいときは、上のボタンでオンにできます。";
   } catch (e) {
@@ -3459,7 +3464,7 @@ async function togglePush(){
   try {
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = reg ? await reg.pushManager.getSubscription() : null;
-    if (sub) disablePush(); else enablePush();
+    if (sub) await disablePush(); else await enablePush();
   } catch (e) { enablePush(); }
 }
 function notifyAdminsKibou(added, removed){
