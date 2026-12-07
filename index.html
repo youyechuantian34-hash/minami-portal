@@ -335,7 +335,7 @@
   .cal-cell.empty{border:none; background:transparent; cursor:default; min-height:0;}
   .cal-cell.staged{border:2px solid #ffd94d; background:#ffd21f; color:#141414;}
   .cal-cell.req{background:#ffd21f; color:#141414;}
-  .shift-notice{background:#ffd21f; color:#141414; font-weight:700; text-align:center; padding:10px 12px; border-radius:10px; margin:0 0 10px; font-size:16px;}
+  .shift-notice{background:#ffd21f; color:#141414; font-weight:700; text-align:center; padding:10px 12px; border-radius:10px; margin:0 0 10px; font-size:16px; position:sticky; top:var(--hh,57px); z-index:40; box-shadow:0 6px 14px rgba(0,0,0,.45);}
   .mention{color:var(--gold); font-weight:700;}
   .mention-pick.on{background:#ffd21f !important; color:#141414 !important; font-weight:700;}
   .shift-notice .sn-sub{display:block; font-size:12.5px; font-weight:600; margin-top:3px;}
@@ -889,6 +889,7 @@ const SCREENS = ["scrLogin", "scrHome", "scrSoon", "scrMembers", "scrRoster", "s
 function show(id){
   SCREENS.forEach((s) => $(s).classList.toggle("hidden", s !== id));
   $("appHeader").classList.toggle("hidden", id === "scrLogin" || !state.user);
+  syncHeaderH();
   window.scrollTo(0, 0);
 }
 function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); }
@@ -983,7 +984,14 @@ function fitHome(){
   const h = window.innerHeight - hh - 26;
   s.style.height = Math.max(h, 320) + "px";
 }
+function syncHeaderH(){
+  const header = document.querySelector("header");
+  if (!header || header.classList.contains("hidden")) return;
+  const hh = header.offsetHeight;
+  if (hh) document.documentElement.style.setProperty("--hh", hh + "px");
+}
 window.addEventListener("resize", () => {
+  syncHeaderH();
   const s = document.getElementById("scrHome");
   if (s && !s.classList.contains("hidden")) fitHome();
 });
@@ -992,6 +1000,7 @@ function applyFontMode(){
   document.documentElement.classList.toggle("big", big);
   const b = document.getElementById("btnFont");
   if (b) b.textContent = big ? "標準" : "文字大";
+  syncHeaderH();
 }
 document.getElementById("btnFont").addEventListener("click", () => {
   const big = localStorage.getItem("prism_font_big") === "1";
