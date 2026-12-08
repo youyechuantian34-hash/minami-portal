@@ -416,6 +416,10 @@
   .cal-cell .dnum.sunhol{color:var(--red);}
   .cal-cell .dnum.wknd{color:#8fb7ff;}
   .cal-cell .holname{display:block; font-size:8px; color:#ff9c9c; line-height:1.15;}
+  .cal-cell .rokuyo{display:block; font-size:8.5px; color:var(--muted); line-height:1.15;}
+  .cal-cell .rokuyo.taian{color:#ff9c9c; font-weight:700;}
+  .cal-cell.staged .rokuyo,.cal-cell.req .rokuyo{color:#5a4a00;}
+  .cal-cell.staged .rokuyo.taian,.cal-cell.req .rokuyo.taian{color:#b71c1c;}
   .cal-cell.inperiod{background:rgba(255,210,31,.14);}
   .cal-cell.pstart{border:2px solid var(--gold);}
   .cal-cell .mark{font-size:9px; color:#ffd94d; display:block; font-weight:700;}
@@ -1219,6 +1223,28 @@ function setupPeriodSelector(){
   $("btnPeriodCal").textContent = p0.y + "年" + p0.m + "月16日〜" + p1.m + "月" + p1.d + "日 ▾";
   if (!$("periodCalPanel").classList.contains("hidden")) renderPeriodCal();
 }
+/* 六曜：旧暦（中国暦で代用し、日本の暦と照合済み）の月日からの計算 */
+const ROKUYO_NAMES = ["大安", "赤口", "先勝", "友引", "先負", "仏滅"];
+let rokuyoFmt = null;
+try { rokuyoFmt = new Intl.DateTimeFormat("ja-JP-u-ca-chinese", { month: "numeric", day: "numeric" }); } catch (e) { rokuyoFmt = null; }
+function rokuyoOf(dateStr){
+  if (!rokuyoFmt) return "";
+  try {
+    const p = parseDateStr(dateStr);
+    const parts = rokuyoFmt.formatToParts(new Date(p.y, p.m - 1, p.d, 12));
+    let m = 0, d = 0;
+    parts.forEach((x) => {
+      if (x.type === "month") m = parseInt(x.value, 10);
+      if (x.type === "day") d = parseInt(x.value, 10);
+    });
+    if (!m || !d) return "";
+    return ROKUYO_NAMES[(m + d) % 6];
+  } catch (e) { return ""; }
+}
+function rokuyoSpan(dateStr){
+  const r = rokuyoOf(dateStr);
+  return r ? '<span class="rokuyo' + (r === "大安" ? " taian" : "") + '">' + r + "</span>" : "";
+}
 function renderPeriodCal(){
   if (!pcalMonth){ const p = parseDateStr(state.periodStart); pcalMonth = p.y + "-" + pad2(p.m); }
   const parts = pcalMonth.split("-").map(Number);
@@ -1241,7 +1267,8 @@ function renderPeriodCal(){
     if (ds >= inFrom && ds <= inTo) cls += " inperiod";
     if (ds === inFrom) cls += " pstart";
     html += '<div class="' + cls + '" data-pcaldate="' + ds + '"><span class="dnum' + (dCls ? " " + dCls : "") + '">' + dnum + "</span>"
-      + (HOLIDAY_NAMES[ds] ? '<span class="holname">' + HOLIDAY_NAMES[ds] + "</span>" : "") + "</div>";
+      + (HOLIDAY_NAMES[ds] ? '<span class="holname">' + HOLIDAY_NAMES[ds] + "</span>" : "")
+      + rokuyoSpan(ds) + "</div>";
   }
   const grid = $("periodCalGrid");
   grid.innerHTML = html;
@@ -2996,6 +3023,7 @@ function renderCalendar(){
     const dCls = (cwd === 0 || HOLIDAYS.has(d)) ? "sunhol" : (cwd === 6 ? "wknd" : "");
     html += '<div class="' + cls + '" data-caldate="' + d + '"><span class="dnum' + (dCls ? " " + dCls : "") + '">' + p.d + "</span>"
       + (HOLIDAY_NAMES[d] ? '<span class="holname">' + HOLIDAY_NAMES[d] + "</span>" : "")
+      + rokuyoSpan(d)
       + (staged && !saved ? '<span class="mark">未登録</span>' : "")
       + (!staged && saved ? '<span class="delmark">削除予定</span>' : "")
       + (others.length ? '<span class="others">他' + others.length + "人</span>" : "")
