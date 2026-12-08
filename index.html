@@ -3518,16 +3518,16 @@ async function loadWeather(){
     fitHome();
   } catch (e) { /* 天気が取れないときは表示しない */ }
 }
-function openWxDetail(i){
-  const a = WX_AREAS[i], d = wxData[i];
-  if (!a || !d || !d.daily || !d.hourly) return;
+function wxDayHtml(d, dayIdx, label){
   const dy = d.daily, hr = d.hourly;
-  const w = wxFromCode(dy.weather_code ? dy.weather_code[0] : 3);
-  const hi = dy.temperature_2m_max ? Math.round(dy.temperature_2m_max[0]) : "-";
-  const lo = dy.temperature_2m_min ? Math.round(dy.temperature_2m_min[0]) : "-";
-  const today = dy.time ? dy.time[0] : "";
+  const w = wxFromCode(dy.weather_code ? dy.weather_code[dayIdx] : 3);
+  const hi = dy.temperature_2m_max ? Math.round(dy.temperature_2m_max[dayIdx]) : "-";
+  const lo = dy.temperature_2m_min ? Math.round(dy.temperature_2m_min[dayIdx]) : "-";
+  const dateStr = dy.time ? dy.time[dayIdx] : "";
+  const dt = dateStr ? new Date(dateStr + "T00:00:00") : null;
+  const dateLabel = dt ? (dt.getMonth() + 1) + "/" + dt.getDate() + "（" + ["日", "月", "火", "水", "木", "金", "土"][dt.getDay()] + "）" : "";
   const idx = [];
-  (hr.time || []).forEach((t, j) => { if (t.indexOf(today) === 0) idx.push(j); });
+  (hr.time || []).forEach((t, j) => { if (t.indexOf(dateStr) === 0) idx.push(j); });
   // 雨が降りそうな時間帯（降水確率30%以上または降水量あり）をまとめる
   const wet = idx.map((j) => {
     const pp = hr.precipitation_probability ? hr.precipitation_probability[j] : null;
@@ -3548,7 +3548,7 @@ function openWxDetail(i){
     } else flush();
   });
   flush();
-  if (!ranges) ranges = '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">今日は雨の心配はなさそうです</div>';
+  if (!ranges) ranges = '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">雨の心配はなさそうです</div>';
   // 3時間ごとの予報
   let strip = '<div style="display:grid; grid-template-columns:repeat(6,1fr); gap:6px; text-align:center; margin-top:10px;">';
   [6, 9, 12, 15, 18, 21].forEach((h) => {
@@ -3562,11 +3562,18 @@ function openWxDetail(i){
       + '°</div><div style="font-size:10.5px; color:var(--muted);">☂' + (pp != null ? Math.round(pp) + "%" : "-") + "</div></div>";
   });
   strip += "</div>";
+  return '<div style="font-weight:700; font-size:15.5px; margin:14px 0 2px;">' + label + " " + dateLabel + "</div>"
+    + '<div style="margin-bottom:8px;">' + w[0] + " " + w[1] + '　<span style="color:#ff9c9c; font-weight:700;">' + hi + '°</span>／<span style="color:#9cc4ff; font-weight:700;">' + lo + "°</span></div>"
+    + ranges + strip;
+}
+function openWxDetail(i){
+  const a = WX_AREAS[i], d = wxData[i];
+  if (!a || !d || !d.daily || !d.hourly) return;
   openModal(
-    '<div style="font-weight:700; font-size:17px; margin-bottom:2px;">' + a.name + "（" + a.sub + "）</div>"
-    + '<div style="margin-bottom:10px;">' + w[0] + " " + w[1] + '　<span style="color:#ff9c9c; font-weight:700;">' + hi + '°</span>／<span style="color:#9cc4ff; font-weight:700;">' + lo + "°</span></div>"
-    + '<div style="font-weight:700; margin-bottom:6px;">雨の時間帯</div>' + ranges + strip
-    + '<button class="ghost" id="wxClose" style="margin-top:12px;">閉じる</button>'
+    '<div style="font-weight:700; font-size:17px;">' + a.name + "（" + a.sub + "）の天気</div>"
+    + wxDayHtml(d, 0, "今日")
+    + wxDayHtml(d, 1, "明日")
+    + '<button class="ghost" id="wxClose" style="margin-top:14px;">閉じる</button>'
   );
   $("wxClose").addEventListener("click", closeModal);
 }
