@@ -1,5 +1,6 @@
-/* MINAMI PRISM Service Worker: 通知＋表示高速化キャッシュ */
-const CACHE = "prism-v1";
+/* MINAMI PRISM Service Worker: 通知＋表示高速化キャッシュ＋オフライン対応 */
+const CACHE = "prism-v2";
+const SB_REST = "https://hsogdrmlonuxtknbwkuu.supabase.co/rest/v1/";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -15,8 +16,26 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  // 対象は同一オリジンのGETだけ（SupabaseやCDNには触らない＝データは常に最新）
-  if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (event.request.method !== "GET") return;
+  // Supabaseの読み取りデータ: ネットワーク優先（常に最新）、失敗したら前回キャッシュで表示（山間部などのオフライン対応）
+  if (event.request.url.indexOf(SB_REST) === 0) {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match(event.request).then((hit) => hit || Response.error())
+        )
+    );
+    return;
+  }
+  // 対象は同一オリジンのGETだけ（CDN等には触らない）
+  if (url.origin !== self.location.origin) return;
   if (event.request.mode === "navigate") {
     // ページ本体: ネットワーク優先（更新を即反映）、失敗したら前回のキャッシュ
     event.respondWith(

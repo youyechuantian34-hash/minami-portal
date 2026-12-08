@@ -209,6 +209,11 @@
     background:var(--panel); border:1px solid var(--line); border-radius:999px;
     padding:6px 14px; margin-bottom:8px; box-shadow:0 4px 10px rgba(0,0,0,.35);
   }
+  .offline-bar{
+    position:fixed; left:50%; transform:translateX(-50%); top:calc(var(--hh,57px) + 6px); z-index:95;
+    background:#39415a; color:#fff; font-size:12.5px; font-weight:700; border-radius:999px; padding:6px 14px;
+    box-shadow:0 4px 12px rgba(0,0,0,.4); white-space:nowrap;
+  }
   /* チャットでは戻るボタンと希望休ミニバナーを横並びにして一緒に固定する */
   #scrChat .chat-topbar{
     position:sticky; top:var(--hh,57px); z-index:45;
@@ -528,6 +533,7 @@
     <button class="hbtn" id="btnFont">文字大</button>
   </div>
 </header>
+<div id="offlineBar" class="offline-bar hidden">オフライン：前回開いたときの内容を表示しています</div>
 
 <main>
   <div id="keyWarn" class="warn hidden">⚠ Supabaseのキーが未設定です。index.html 先頭の設定ブロックに Publishable キーを貼ってください。このままではデータに接続できません。</div>
@@ -3753,6 +3759,13 @@ async function init(){
   if ("serviceWorker" in navigator){
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
+  const syncOfflineBar = () => {
+    const b = $("offlineBar");
+    if (b) b.classList.toggle("hidden", navigator.onLine);
+  };
+  window.addEventListener("online", syncOfflineBar);
+  window.addEventListener("offline", syncOfflineBar);
+  syncOfflineBar();
   if (SUPABASE_KEY === KEY_PLACEHOLDER || !SUPABASE_KEY){
     $("keyWarn").classList.remove("hidden");
     $("loginLoading").textContent = "キー未設定のため、データに接続できません。";
