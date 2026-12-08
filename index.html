@@ -3773,6 +3773,30 @@ function wireEvents(){
     resetChatSearch();
     renderTimeline();
   });
+  /* 業務連絡の入力補助：明日・明後日・今日・本日・あした の直後に日付（M/D）を自動で添える */
+  $("chatInput").addEventListener("input", (ev) => {
+    if (chatState.kind !== "notice") return;
+    if (ev.isComposing) return;
+    const it = ev.inputType || "";
+    if (it.indexOf("delete") === 0 || it === "insertFromPaste" || it === "insertFromDrop") return;
+    const ta = ev.target;
+    const pos = ta.selectionStart;
+    if (pos == null || ta.selectionEnd !== pos) return;
+    const before = ta.value.slice(0, pos);
+    const after = ta.value.slice(pos);
+    if (/^[0-9０-９]/.test(after)) return;
+    const words = [["明後日", 2], ["明日", 1], ["あした", 1], ["今日", 0], ["本日", 0]];
+    for (const pair of words){
+      if (before.endsWith(pair[0])){
+        const d = new Date();
+        d.setDate(d.getDate() + pair[1]);
+        const ins = (d.getMonth() + 1) + "/" + d.getDate();
+        ta.value = before + ins + after;
+        ta.selectionStart = ta.selectionEnd = pos + ins.length;
+        break;
+      }
+    }
+  });
   $("btnMention").addEventListener("click", async () => {
     const ids = await openMentionPicker();
     if (!ids) return;
