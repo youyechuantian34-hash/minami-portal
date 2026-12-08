@@ -1233,11 +1233,34 @@ function setupPeriodSelector(){
   $("btnPeriodCal").textContent = p0.y + "年" + p0.m + "月16日〜" + p1.m + "月" + p1.d + "日 ▾";
   if (!$("periodCalPanel").classList.contains("hidden")) renderPeriodCal();
 }
-/* 六曜：旧暦（中国暦で代用し、日本の暦と照合済み）の月日からの計算 */
+/* 六曜：日本の旧暦の朔日表から計算する。
+   端末標準の中国暦は日本の旧暦と月がずれる場合がある（例：2027年2月）ため、範囲内は表を使う */
 const ROKUYO_NAMES = ["大安", "赤口", "先勝", "友引", "先負", "仏滅"];
+const LUNAR_STARTS = [
+  ["2025-12-20", 11], ["2026-01-19", 12], ["2026-02-17", 1], ["2026-03-19", 2],
+  ["2026-04-17", 3], ["2026-05-17", 4], ["2026-06-15", 5], ["2026-07-14", 6],
+  ["2026-08-13", 7], ["2026-09-11", 8], ["2026-10-10", 9], ["2026-11-09", 10],
+  ["2026-12-09", 11], ["2027-01-08", 12], ["2027-02-07", 1], ["2027-03-08", 2],
+  ["2027-04-07", 3], ["2027-05-06", 4], ["2027-06-05", 5], ["2027-07-04", 6],
+  ["2027-08-02", 7], ["2027-09-01", 8], ["2027-09-30", 9], ["2027-10-29", 10],
+  ["2027-11-28", 11], ["2027-12-28", 12], ["2028-01-26", 1], ["2028-02-25", 2],
+  ["2028-03-26", 3], ["2028-04-25", 4], ["2028-05-24", 5], ["2028-06-23", 5],
+  ["2028-07-22", 6], ["2028-08-20", 7], ["2028-09-19", 8], ["2028-10-18", 9],
+  ["2028-11-16", 10], ["2028-12-16", 11],
+];
 let rokuyoFmt = null;
 try { rokuyoFmt = new Intl.DateTimeFormat("ja-JP-u-ca-chinese", { month: "numeric", day: "numeric" }); } catch (e) { rokuyoFmt = null; }
 function rokuyoOf(dateStr){
+  if (dateStr >= LUNAR_STARTS[0][0]){
+    let cur = null;
+    for (const s of LUNAR_STARTS){ if (s[0] <= dateStr) cur = s; else break; }
+    if (cur){
+      const a = parseDateStr(cur[0]);
+      const b = parseDateStr(dateStr);
+      const dayNum = Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86400000) + 1;
+      if (dayNum >= 1 && dayNum <= 30) return ROKUYO_NAMES[(cur[1] + dayNum) % 6];
+    }
+  }
   if (!rokuyoFmt) return "";
   try {
     const p = parseDateStr(dateStr);
@@ -2040,7 +2063,7 @@ function mondayOf(dateStr){
   const p = parseDateStr(dateStr);
   const dt = new Date(p.y, p.m - 1, p.d);
   dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
-  return toDateStr(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+  return dateToStr(dt);
 }
 function weekDayCounts(excludePeriodStart){
   const map = {};
