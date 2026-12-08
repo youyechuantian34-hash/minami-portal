@@ -228,8 +228,9 @@
   table.fs th, table.fs td{ border:1px solid #555; padding:2px 0; text-align:center; font-size:1.05em; line-height:1.3; overflow:hidden; white-space:nowrap; }
   table.fs thead th{ background:#e6e6e6; font-weight:700; }
   table.fs th.nm, table.fs td.nm{ text-align:left; padding-left:5px; background:#f2f2f2; font-weight:700; font-size:1.15em; }
-  table.fs td .cn{ font-weight:700; font-size:1.1em; }
-  table.fs td .tm{ font-size:0.85em; color:#444; }
+  table.fs td .cn{ font-weight:700; font-size:0.9em; }
+  table.fs td .cn.long{ font-size:0.76em; }
+  table.fs td .tm{ font-size:0.58em; color:#444; letter-spacing:-0.02em; }
   table.fs td.off{ background:#d9d9d9; font-size:1.4em; color:#333; }
   table.fs td.kb{ font-weight:800; font-size:1.3em; }
   /* チャットでは戻るボタンと希望休ミニバナーを横並びにして一緒に固定する */
@@ -1492,21 +1493,18 @@ function renderFsView(){
     + '<div class="fs-box">計画労働時間 <b>' + planTxt + "</b></div>"
     + '<div style="margin-left:auto; font-size:1.2em;">○＝公休　◎＝希望休</div></div>';
   let cols = '<col style="width:7%;">';
-  dates.forEach(() => { cols += '<col style="width:2%;">'; });
-  for (let i = 0; i < (paperMode ? 10 : 9); i++) cols += '<col style="width:3.1%;">';
+  dates.forEach(() => { cols += '<col style="width:2.85%;">'; });
+  cols += '<col style="width:4.65%;">';
   let h1 = "", h2 = "";
   dates.forEach((ds) => {
     const p = parseDateStr(ds);
     h1 += "<th>" + p.d + "</th>";
     h2 += "<th>" + DOW[new Date(p.y, p.m - 1, p.d).getDay()] + "</th>";
   });
-  const sumHead = "<th>時間</th><th>差</th>" + (paperMode ? "<th>超勤</th>" : "")
-    + "<th>出勤</th><th>公休</th><th>希望</th><th>年休</th>";
-  const cumHead = "<th>差</th><th>" + (paperMode ? "公休差" : "公休") + "</th><th>年休</th>";
   html += '<table class="fs"><colgroup>' + cols + "</colgroup><thead>"
     + '<tr><th class="nm" rowspan="2">氏名</th>' + h1
-    + '<th colspan="' + (paperMode ? 7 : 6) + '">単月</th><th colspan="3">累計</th></tr>'
-    + "<tr>" + h2 + sumHead + cumHead + "</tr></thead><tbody>";
+    + '<th rowspan="2">単月<br>時間</th></tr>'
+    + "<tr>" + h2 + "</tr></thead><tbody>";
   ordered.forEach((e) => {
     html += '<tr><td class="nm">' + esc(e.name) + "</td>";
     dates.forEach((d) => {
@@ -1517,29 +1515,16 @@ function renderFsView(){
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
-        html += '<td><div class="cn">' + esc(r ? r.name : "?") + '</div><div class="tm">800-' + et.replace(":", "") + "</div></td>";
+        const nm = r ? r.name : "?";
+        html += '<td><div class="cn' + (nm.length >= 4 ? " long" : "") + '">' + esc(nm) + '</div><div class="tm">800-' + et.replace(":", "") + "</div></td>";
       } else html += '<td class="off">○</td>';
     });
     if (e.is_support){
-      for (let i = 0; i < (paperMode ? 10 : 9); i++) html += "<td>—</td>";
+      html += "<td>—</td>";
     } else {
       const s = periodStats(e.id, ps);
       const ov = summaryOverride(ps, e.id);
-      let cumDiff = 0, cumDiffAny = false, cumKoukyu = 0, cumNenkyu = 0;
-      if (!ov){
-        periodsWithData.forEach((p) => {
-          const st = periodStats(e.id, p);
-          if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
-          cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
-        });
-      }
-      html += "<td>" + fmtH(ov ? ov.hours_min : s.work) + "</td>"
-        + "<td>" + fmtH(ov ? (plan != null ? ov.hours_min - plan : null) : s.diff) + "</td>"
-        + (paperMode ? "<td>" + (ov ? fmtH(ov.overtime_min) : "—") + "</td>" : "")
-        + "<td>" + s.shukkin + "</td><td>" + s.koukyu + "</td><td>" + s.kibou + "</td><td>" + s.nenkyu + "</td>"
-        + "<td>" + (ov ? fmtH(ov.cum_diff_min) : (cumDiffAny ? fmtH(cumDiff) : "—")) + "</td>"
-        + "<td>" + (ov ? ov.cum_koukyu_diff : (paperMode ? "—" : cumKoukyu)) + "</td>"
-        + "<td>" + (ov ? ov.cum_nenkyu : cumNenkyu) + "</td>";
+      html += "<td>" + fmtH(ov ? ov.hours_min : s.work) + "</td>";
     }
     html += "</tr>";
   });
