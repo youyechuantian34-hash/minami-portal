@@ -3238,9 +3238,12 @@ function renderCalendar(){
   const keys = Object.keys(eff).sort();
   let listHtml = "";
   if (!keys.length) listHtml = '<p class="note">この期間の希望休はまだありません。</p>';
+  const rosterOrder = {};
+  [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)]
+    .forEach((e, i) => { rosterOrder[e.id] = i; });
   keys.forEach((d) => {
     const p = parseDateStr(d);
-    eff[d].sort((a, b) => a.id - b.id);
+    eff[d].sort((a, b) => (rosterOrder[a.id] ?? 999) - (rosterOrder[b.id] ?? 999));
     listHtml += '<div class="off-row"><span class="off-date">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span><span>"
       + eff[d].map((x) => esc(x.name) + (x.pending ? "（未登録）" : "")).join("、")
       + "</span></div>";
