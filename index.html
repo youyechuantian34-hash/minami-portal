@@ -3528,30 +3528,7 @@ function wxDayHtml(d, dayIdx, label){
   const dateLabel = dt ? (dt.getMonth() + 1) + "/" + dt.getDate() + "（" + ["日", "月", "火", "水", "木", "金", "土"][dt.getDay()] + "）" : "";
   const idx = [];
   (hr.time || []).forEach((t, j) => { if (t.indexOf(dateStr) === 0) idx.push(j); });
-  // 雨が降りそうな時間帯（降水確率30%以上または降水量あり）をまとめる
-  const wet = idx.map((j) => {
-    const pp = hr.precipitation_probability ? hr.precipitation_probability[j] : null;
-    const pr = hr.precipitation ? hr.precipitation[j] : null;
-    return { h: Number(hr.time[j].slice(11, 13)), pp: pp, pr: pr, wet: (pp != null && pp >= 30) || (pr != null && pr >= 0.1) };
-  });
-  let ranges = "", run = null;
-  const flush = () => {
-    if (!run) return;
-    const mm = Math.round(run.sum * 10) / 10;
-    ranges += '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">☂ '
-      + run.from + "時〜" + run.to + "時ごろ　降水確率 " + run.max + "%"
-      + (mm >= 0.1 ? "・降水量 " + mm + "mm" : "") + "</div>";
-    run = null;
-  };
-  wet.forEach((x) => {
-    if (x.wet){
-      if (!run) run = { from: x.h, to: x.h + 1, max: x.pp || 0, sum: x.pr || 0 };
-      else { run.to = x.h + 1; run.max = Math.max(run.max, x.pp || 0); run.sum += x.pr || 0; }
-    } else flush();
-  });
-  flush();
-  if (!ranges) ranges = '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">雨の心配はなさそうです</div>';
-  // 3時間ごとの予報
+  // 3時間ごとの予報（降水確率の下に降水量）
   let strip = '<div style="display:grid; grid-template-columns:repeat(6,1fr); gap:6px; text-align:center; margin-top:10px;">';
   [6, 9, 12, 15, 18, 21].forEach((h) => {
     const j = idx[h];
@@ -3559,14 +3536,17 @@ function wxDayHtml(d, dayIdx, label){
     const hw = wxFromCode(hr.weather_code ? hr.weather_code[j] : 3);
     const t = hr.temperature_2m ? Math.round(hr.temperature_2m[j]) : "-";
     const pp = hr.precipitation_probability ? hr.precipitation_probability[j] : null;
+    const pr = hr.precipitation ? hr.precipitation[j] : null;
+    const mm = pr != null ? Math.round(pr * 10) / 10 : null;
     strip += '<div style="background:var(--panel2); border-radius:8px; padding:6px 2px;"><div style="font-size:11px; color:var(--muted);">'
       + h + '時</div><div style="font-size:18px;">' + hw[0] + '</div><div style="font-size:12.5px;">' + t
-      + '°</div><div style="font-size:10.5px; color:var(--muted);">☂' + (pp != null ? Math.round(pp) + "%" : "-") + "</div></div>";
+      + '°</div><div style="font-size:10.5px; color:var(--muted);">☂' + (pp != null ? Math.round(pp) + "%" : "-") + "</div>"
+      + '<div style="font-size:10.5px; color:var(--muted);">' + (mm != null ? mm + "mm" : "-") + "</div></div>";
   });
   strip += "</div>";
   return '<div style="font-weight:700; font-size:15.5px; margin:14px 0 2px;">' + label + " " + dateLabel + "</div>"
     + '<div style="margin-bottom:8px;">' + w[0] + " " + w[1] + '　<span style="color:#ff9c9c; font-weight:700;">' + hi + '°</span>／<span style="color:#9cc4ff; font-weight:700;">' + lo + "°</span></div>"
-    + ranges + strip;
+    + strip;
 }
 function openWxDetail(i){
   const a = WX_AREAS[i], d = wxData[i];
