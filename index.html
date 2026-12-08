@@ -3537,14 +3537,16 @@ function wxDayHtml(d, dayIdx, label){
   let ranges = "", run = null;
   const flush = () => {
     if (!run) return;
+    const mm = Math.round(run.sum * 10) / 10;
     ranges += '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">☂ '
-      + run.from + "時〜" + run.to + "時ごろ　降水確率 " + run.max + "%</div>";
+      + run.from + "時〜" + run.to + "時ごろ　降水確率 " + run.max + "%"
+      + (mm >= 0.1 ? "・降水量 " + mm + "mm" : "") + "</div>";
     run = null;
   };
   wet.forEach((x) => {
     if (x.wet){
-      if (!run) run = { from: x.h, to: x.h + 1, max: x.pp || 0 };
-      else { run.to = x.h + 1; run.max = Math.max(run.max, x.pp || 0); }
+      if (!run) run = { from: x.h, to: x.h + 1, max: x.pp || 0, sum: x.pr || 0 };
+      else { run.to = x.h + 1; run.max = Math.max(run.max, x.pp || 0); run.sum += x.pr || 0; }
     } else flush();
   });
   flush();
