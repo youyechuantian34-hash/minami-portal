@@ -87,6 +87,11 @@
   .wxa-sub{ font-weight:600; font-size:12.5px; margin-top:5px; opacity:.9; }
   .wxa-tap{ font-size:11px; font-weight:400; opacity:.75; margin-top:3px; }
   .outbox-bar{ background:#5c4d16; border:1px solid #a8892e; color:#ffedb5; border-radius:8px; padding:7px 10px; font-size:12.5px; margin:0 0 8px; line-height:1.5; }
+  #wxFx{ position:absolute; left:0; right:0; top:0; height:430px; overflow:hidden; pointer-events:none; z-index:6; }
+  #wxFx .fx-drop{ position:absolute; top:-18px; width:2px; height:15px; border-radius:2px; background:linear-gradient(180deg, rgba(174,205,255,0), #aecdf5); animation: fxRain linear infinite; }
+  #wxFx .fx-flake{ position:absolute; top:-10px; background:#fff; border-radius:50%; animation: fxSnow linear infinite; }
+  @keyframes fxRain{ 0%{ transform:translateY(0); opacity:0; } 10%{ opacity:.85; } 100%{ transform:translateY(450px); opacity:.1; } }
+  @keyframes fxSnow{ 0%{ transform:translate(0,0); opacity:0; } 10%{ opacity:.95; } 50%{ transform:translate(8px,220px); } 100%{ transform:translate(-6px,445px); opacity:.2; } }
   .wx-head{display:flex; align-items:baseline; gap:8px; margin-bottom:6px;}
   .wx-head .wx-title{font-weight:700; font-size:15px;}
   .wx-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px;}
@@ -596,6 +601,7 @@
 
   <!-- ホーム -->
   <section id="scrHome" class="hidden">
+    <div id="wxFx" class="hidden" aria-hidden="true"></div>
     <div class="home-paws" aria-hidden="true">
       <svg class="paw" style="width:30px;height:30px;left:5%;top:118px;transform:rotate(14deg);"><use href="#pawPrint"/></svg>
       <svg class="paw" style="width:24px;height:24px;left:45%;top:148px;transform:rotate(38deg);"><use href="#pawPrint"/></svg>
@@ -3851,8 +3857,43 @@ function openWxAlertDetail(){
     + '<p class="note">発表：' + esc(jmaAlert.office) + (dt ? "（" + dt + "）" : "") + "／出典：気象庁</p>"
     + '<button class="primary" onclick="closeModal()">閉じる</button>');
 }
+/* 天気連動アニメーション：どこかのエリアが雨なら雨、雪なら雪をホーム上部に降らせる */
+function renderWxFx(){
+  const fx = $("wxFx");
+  if (!fx) return;
+  fx.innerHTML = "";
+  if (!wxData || !wxData.length){ fx.classList.add("hidden"); return; }
+  let mode = "";
+  let maxPp = 0;
+  wxData.forEach((d) => {
+    if (!d || !d.daily) return;
+    const code = d.daily.weather_code ? d.daily.weather_code[0] : null;
+    const pp = d.daily.precipitation_probability_max && d.daily.precipitation_probability_max[0] != null ? d.daily.precipitation_probability_max[0] : 0;
+    if (pp > maxPp) maxPp = pp;
+    if ([71, 73, 75, 77, 85, 86].indexOf(code) >= 0) mode = "snow";
+    else if (!mode && [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].indexOf(code) >= 0) mode = "rain";
+  });
+  if (!mode){ fx.classList.add("hidden"); return; }
+  const heavy = maxPp >= 70;
+  const n = heavy ? 34 : 20;
+  let html = "";
+  for (let i = 0; i < n; i++){
+    const left = (Math.random() * 100).toFixed(1);
+    const delay = (Math.random() * 3).toFixed(2);
+    if (mode === "snow"){
+      const size = 3 + Math.round(Math.random() * 4);
+      const dur = (2.6 + Math.random() * 1.8).toFixed(2);
+      html += '<span class="fx-flake" style="left:' + left + '%; width:' + size + 'px; height:' + size + 'px; animation-duration:' + dur + 's; animation-delay:' + delay + 's;"></span>';
+    } else {
+      const dur = (heavy ? 0.55 + Math.random() * 0.3 : 0.7 + Math.random() * 0.35).toFixed(2);
+      html += '<span class="fx-drop" style="left:' + left + '%; animation-duration:' + dur + 's; animation-delay:' + delay + 's;"></span>';
+    }
+  }
+  fx.innerHTML = html;
+  fx.classList.remove("hidden");
+}
 async function loadWeather(){
-  if (Date.now() - wxLastLoad < 30 * 60 * 1000) return;
+  if (Date.now() - wxLastLoad < 30 * 60 * 1000){ renderWxFx(); return; }
   try {
     const url = "https://api.open-meteo.com/v1/forecast?latitude=" + WX_AREAS.map((a) => a.lat).join(",")
       + "&longitude=" + WX_AREAS.map((a) => a.lon).join(",")
@@ -3886,6 +3927,7 @@ async function loadWeather(){
     });
     $("wxCard").classList.remove("hidden");
     wxLastLoad = Date.now();
+    renderWxFx();
     fitHome();
   } catch (e) { /* 天気が取れないときは表示しない */ }
 }
