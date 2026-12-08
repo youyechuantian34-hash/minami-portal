@@ -86,6 +86,7 @@
   .wxa-box.adv{ background:#5c4d16; border:1px solid #a8892e; color:#ffedb5; font-weight:600; font-size:13px; }
   .wxa-sub{ font-weight:600; font-size:12.5px; margin-top:5px; opacity:.9; }
   .wxa-tap{ font-size:11px; font-weight:400; opacity:.75; margin-top:3px; }
+  .outbox-bar{ background:#5c4d16; border:1px solid #a8892e; color:#ffedb5; border-radius:8px; padding:7px 10px; font-size:12.5px; margin:0 0 8px; line-height:1.5; }
   .wx-head{display:flex; align-items:baseline; gap:8px; margin-bottom:6px;}
   .wx-head .wx-title{font-weight:700; font-size:15px;}
   .wx-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px;}
@@ -685,6 +686,7 @@
       <div id="pinnedArea"></div>
       <div id="timeline" class="timeline"></div>
       <div class="card compose">
+        <div id="outboxBar" class="outbox-bar hidden"></div>
         <p id="filterMsg" style="color:#ff9c9c; font-size:13px; margin:0 0 6px;"></p>
         <div id="imgPreview" class="img-preview"></div>
         <div id="calBtnRow" class="hidden" style="margin-bottom:8px;">
@@ -981,7 +983,7 @@ function show(id){
   syncHeaderH();
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); }
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); flushOutbox(false); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -2598,6 +2600,8 @@ function openChat(kind){
   $("filterMsg").textContent = "";
   $("chkBroadcast").checked = false;
   $("chatTitle").textContent = kind === "chat" ? "チャット" : "業務連絡";
+  renderOutboxBar();
+  flushOutbox(false);
   applyChatView();
   renderRoomTabs();
   show("scrChat");
@@ -2885,6 +2889,76 @@ async function onPhotoFiles(files){
   }
   renderImgPreview();
 }
+/* ---- オフライン下書き（送信待ちキュー）：電波が戻ったら自動送信 ---- */
+const OUTBOX_KEY = "prism_outbox";
+function loadOutbox(){
+  try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]"); } catch (e) { return []; }
+}
+function saveOutbox(q){
+  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(q)); return true; } catch (e) { return false; }
+}
+function renderOutboxBar(){
+  const bar = $("outboxBar");
+  if (!bar) return;
+  const n = loadOutbox().length;
+  if (!n){ bar.classList.add("hidden"); bar.innerHTML = ""; return; }
+  bar.innerHTML = "未送信の下書きが " + n + " 件あります。電波が戻ると自動で送信します。"
+    + '<button class="mini" id="btnFlushOutbox" style="margin-left:8px;">今すぐ送信を試す</button>';
+  bar.classList.remove("hidden");
+  $("btnFlushOutbox").addEventListener("click", () => flushOutbox(true));
+}
+function queueOfflinePost(item){
+  const q = loadOutbox();
+  q.push(item);
+  if (!saveOutbox(q)) return false;
+  renderOutboxBar();
+  return true;
+}
+function isNetworkFailure(err){
+  if (!err) return false;
+  if (err.offline) return true;
+  if (!navigator.onLine) return true;
+  return /fetch|network|failed/i.test(String(err.message || err));
+}
+let flushingOutbox = false;
+async function flushOutbox(manual){
+  if (flushingOutbox) return;
+  if (!navigator.onLine){
+    if (manual) showErr("まだオフラインです。電波が戻ってから試してください。");
+    return;
+  }
+  let q = loadOutbox();
+  if (!q.length){ renderOutboxBar(); return; }
+  flushingOutbox = true;
+  let sent = 0;
+  let sentKibouPhoto = false;
+  try {
+    while (q.length){
+      const item = q[0];
+      const { error } = await sb.from("chat_messages").insert({
+        room: item.room, author_id: item.author_id, body: item.body,
+        is_broadcast: item.is_broadcast, images: item.images || [],
+      });
+      if (error) break;
+      q.shift();
+      saveOutbox(q);
+      sent++;
+      if (item.room === "kibou-photo") sentKibouPhoto = true;
+      else if (!isHandoverRoom(item.room)) notifyOthers(item.body, item.is_broadcast);
+    }
+  } catch (e) { /* 途中で切れたら残りを保持する */ }
+  flushingOutbox = false;
+  renderOutboxBar();
+  if (sent){
+    if (!$("scrChat").classList.contains("hidden")) loadRoom(chatState.room);
+    if (sentKibouPhoto && !$("scrRoster").classList.contains("hidden")) loadKibouPhotoList();
+    if (manual){
+      await showChoiceDialog(sent + " 件の下書きを送信しました。", [{ key: "ok", label: "OK", cls: "primary" }]);
+    }
+  } else if (manual) {
+    showErr("送信できませんでした。電波の状態を確認してください。");
+  }
+}
 async function sendMessage(){
   const body = $("chatInput").value.trim();
   const imgs = chatState.pendingImages.slice();
@@ -2897,22 +2971,38 @@ async function sendMessage(){
   $("filterMsg").textContent = "";
   const btn = $("btnSend");
   btn.disabled = true; btn.textContent = "送信中…";
+  const bc = !isHandoverRoom(chatState.room) && $("chkBroadcast").checked;
   try {
-    const bc = !isHandoverRoom(chatState.room) && $("chkBroadcast").checked;
+    if (!navigator.onLine) throw { offline: true };
     const { error } = await sb.from("chat_messages").insert({
       room: chatState.room, author_id: state.user.id, body: body,
       is_broadcast: bc, images: imgs,
     });
     if (error) throw error;
-    const wasBroadcast = bc;
     $("chatInput").value = "";
     chatState.pendingImages = [];
     renderImgPreview();
     $("chkBroadcast").checked = false;
     await loadRoom(chatState.room);
-    if (!isHandoverRoom(chatState.room)) notifyOthers(body, wasBroadcast);
+    if (!isHandoverRoom(chatState.room)) notifyOthers(body, bc);
   } catch (err) {
-    showErr("投稿に失敗しました：" + (err.message || err));
+    if (isNetworkFailure(err)){
+      const ok = queueOfflinePost({
+        room: chatState.room, author_id: state.user.id, body: body,
+        is_broadcast: bc, images: imgs, queuedAt: Date.now(),
+      });
+      if (ok){
+        $("chatInput").value = "";
+        chatState.pendingImages = [];
+        renderImgPreview();
+        $("chkBroadcast").checked = false;
+        $("filterMsg").textContent = "オフラインのため下書きに保存しました。電波が戻ると自動で送信します。";
+      } else {
+        showErr("下書きに保存できませんでした（写真が大きすぎる可能性があります）。電波の届く場所で送り直してください。");
+      }
+    } else {
+      showErr("投稿に失敗しました：" + (err.message || err));
+    }
   } finally {
     btn.disabled = false; btn.textContent = "送信";
   }
@@ -3011,6 +3101,7 @@ async function sendKibouPhoto(){
   const btn = $("btnPhotoAddSend");
   btn.disabled = true; btn.textContent = "登録中…";
   try {
+    if (!navigator.onLine) throw { offline: true };
     const { error } = await sb.from("chat_messages").insert({
       room: "kibou-photo", author_id: state.user.id,
       body: "希望休写真（" + photoPeriodText() + "表示中）",
@@ -3022,7 +3113,22 @@ async function sendKibouPhoto(){
     $("photoAddMsg").textContent = "登録しました。まもなく自動で読み取ります。";
     loadKibouPhotoList();
   } catch (err) {
-    showErr("写真の登録に失敗しました：" + (err.message || err));
+    if (isNetworkFailure(err)){
+      const ok = queueOfflinePost({
+        room: "kibou-photo", author_id: state.user.id,
+        body: "希望休写真（" + photoPeriodText() + "表示中）",
+        is_broadcast: false, images: kibouPhotoState.images.slice(), queuedAt: Date.now(),
+      });
+      if (ok){
+        kibouPhotoState.images = [];
+        renderKibouPhotoPreview();
+        $("photoAddMsg").textContent = "オフラインのため下書きに保存しました。電波が戻ると自動で送信され、読み取りが始まります。";
+      } else {
+        showErr("下書きに保存できませんでした（写真が大きすぎる可能性があります）。電波の届く場所で送り直してください。");
+      }
+    } else {
+      showErr("写真の登録に失敗しました：" + (err.message || err));
+    }
   } finally {
     btn.disabled = false; btn.textContent = "登録する";
   }
@@ -4050,7 +4156,7 @@ async function init(){
     const b = $("offlineBar");
     if (b) b.classList.toggle("hidden", navigator.onLine);
   };
-  window.addEventListener("online", syncOfflineBar);
+  window.addEventListener("online", () => { syncOfflineBar(); flushOutbox(false); });
   window.addEventListener("offline", syncOfflineBar);
   syncOfflineBar();
   if (SUPABASE_KEY === KEY_PLACEHOLDER || !SUPABASE_KEY){
