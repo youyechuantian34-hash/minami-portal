@@ -3538,7 +3538,7 @@ function openWxDetail(i){
   const flush = () => {
     if (!run) return;
     ranges += '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">☂ '
-      + run.from + "時〜" + run.to + "時ごろ　雨の可能性 最大" + run.max + "%</div>";
+      + run.from + "時〜" + run.to + "時ごろ　降水確率 " + run.max + "%</div>";
     run = null;
   };
   wet.forEach((x) => {
