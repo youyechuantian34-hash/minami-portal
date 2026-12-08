@@ -1,5 +1,5 @@
 /* MINAMI PRISM Service Worker: 通知＋表示高速化キャッシュ＋オフライン対応 */
-const CACHE = "prism-v2";
+const CACHE = "prism-v3";
 const SB_REST = "https://hsogdrmlonuxtknbwkuu.supabase.co/rest/v1/";
 
 self.addEventListener("install", (event) => {
