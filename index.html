@@ -169,8 +169,8 @@
     html.big table.sum{font-size:16px;}
     html.big .cal-cell{font-size:14px;}
     html.big .cal-head{font-size:13px;}
-    html.big .shift-notice{font-size:15.5px;}
-    html.big .shift-notice .sn-sub{font-size:13px;}
+    html.big .shift-notice{font-size:13.5px;}
+    html.big .shift-notice .sn-sub{font-size:11.5px;}
     html.big .qa-qtext{font-size:19px;}
     html.big .qa-answer{font-size:20px;}
     html.big .qa-field label{font-size:15px;}
@@ -207,6 +207,12 @@
     background:var(--panel); border:1px solid var(--line); border-radius:999px;
     padding:6px 14px; margin-bottom:8px; box-shadow:0 4px 10px rgba(0,0,0,.35);
   }
+  /* チャットでは戻るボタンと希望休ミニバナーを横並びにして一緒に固定する */
+  #scrChat .chat-topbar{
+    position:sticky; top:var(--hh,57px); z-index:45;
+    display:flex; align-items:stretch; gap:8px; margin-bottom:8px;
+  }
+  #scrChat .chat-topbar .back-btn{position:static; margin-bottom:0; display:flex; align-items:center;}
 
   /* メンバー管理 */
   .member-row{display:flex; align-items:center; gap:10px; padding:10px 4px; border-bottom:1px solid var(--line);}
@@ -368,10 +374,10 @@
   .cal-cell.empty{border:none; background:transparent; cursor:default; min-height:0;}
   .cal-cell.staged{border:2px solid #ffd94d; background:#ffd21f; color:#141414;}
   .cal-cell.req{background:#ffd21f; color:#141414;}
-  .shift-notice{background:#ffd21f; color:#141414; font-weight:700; text-align:center; padding:6px 10px; border-radius:10px; margin:0 0 10px; font-size:13.5px; position:sticky; top:calc(var(--hh,57px) + 48px); z-index:40; box-shadow:0 6px 14px rgba(0,0,0,.45);}
+  .shift-notice{background:#ffd21f; color:#141414; font-weight:700; text-align:left; padding:5px 9px; border-radius:10px; margin:0; font-size:11.5px; line-height:1.35; flex:1; box-shadow:0 4px 10px rgba(0,0,0,.35);}
   .mention{color:var(--gold); font-weight:700;}
   .mention-pick.on{background:#ffd21f !important; color:#141414 !important; font-weight:700;}
-  .shift-notice .sn-sub{display:block; font-size:11.5px; font-weight:600; margin-top:1px;}
+  .shift-notice .sn-sub{display:block; font-size:10px; font-weight:600; margin-top:1px;}
   .cal-cell.removed{opacity:.55;}
   .cal-cell .dnum{font-weight:700;}
   .cal-head.sunhol{color:var(--red);}
@@ -620,7 +626,10 @@
 
   <!-- チャット・業務連絡 -->
   <section id="scrChat" class="hidden">
-    <button class="back-btn" data-back>← ホームへ戻る</button>
+    <div class="chat-topbar">
+      <button class="back-btn" data-back>← ホームへ戻る</button>
+      <div id="shiftNotice" class="shift-notice hidden">1月16日からの希望休を受け付けています<span class="sn-sub">1月16日〜2月15日の勤務表分です。受付期限は年末（12月31日）まで。希望休カレンダーから入力してください</span></div>
+    </div>
     <div class="controls">
       <h2 id="chatTitle" style="margin:0; font-size:19px;">チャット</h2>
       <button class="cbtn" id="btnChatReload" style="margin-left:auto;">更新</button>
@@ -629,7 +638,6 @@
     <div class="controls hidden" id="shiftViewTabs">
       <button class="cbtn" id="btnViewCalTop">希望休カレンダー</button>
     </div>
-    <div id="shiftNotice" class="shift-notice hidden">1月16日からの希望休を受け付けています<span class="sn-sub">1月16日〜2月15日の勤務表分です。受付期限は年末（12月31日）まで。希望休カレンダーから入力してください</span></div>
     <div id="chatMsgView">
       <div id="hoTitle" class="ho-title hidden"></div>
       <div class="chat-search" id="chatSearchBar">
