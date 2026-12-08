@@ -214,6 +214,24 @@
     background:#39415a; color:#fff; font-size:12.5px; font-weight:700; border-radius:999px; padding:6px 14px;
     box-shadow:0 4px 12px rgba(0,0,0,.4); white-space:nowrap;
   }
+  /* 全画面（紙のコース確認表形式）表示 */
+  .fs-view{ position:fixed; inset:0; background:#fff; z-index:300; overflow:auto; -webkit-overflow-scrolling:touch; }
+  .fs-close{
+    position:fixed; top:10px; right:10px; z-index:310; background:rgba(20,27,45,.88); color:#fff;
+    border:none; border-radius:999px; padding:9px 16px; font-size:13.5px; font-weight:700;
+  }
+  .fs-sheet{ min-width:880px; padding:12px; background:#fff; color:#111; }
+  .fs-head{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+  .fs-title{ font-size:21px; font-weight:800; }
+  .fs-box{ border:1.5px solid #111; padding:4px 10px; font-size:12.5px; }
+  table.fs{ width:100%; border-collapse:collapse; table-layout:fixed; }
+  table.fs th, table.fs td{ border:1px solid #555; padding:2px 0; text-align:center; font-size:10.5px; line-height:1.3; overflow:hidden; white-space:nowrap; }
+  table.fs thead th{ background:#e6e6e6; font-weight:700; }
+  table.fs th.nm, table.fs td.nm{ text-align:left; padding-left:5px; background:#f2f2f2; font-weight:700; font-size:11.5px; }
+  table.fs td .cn{ font-weight:700; font-size:11px; }
+  table.fs td .tm{ font-size:8.5px; color:#444; }
+  table.fs td.off{ background:#d9d9d9; font-size:14px; color:#333; }
+  table.fs td.kb{ font-weight:800; font-size:13px; }
   /* チャットでは戻るボタンと希望休ミニバナーを横並びにして一緒に固定する */
   #scrChat .chat-topbar{
     position:sticky; top:var(--hh,57px); z-index:45;
@@ -775,9 +793,8 @@
       <div id="periodCalGrid" class="cal-grid"></div>
     </div>
     <div class="controls no-print">
-      <button class="cbtn" id="btnAxisPerson">個人軸</button>
-      <button class="cbtn" id="btnAxisRoute">路線軸</button>
       <button class="cbtn" id="btnPrint">印刷</button>
+      <button class="cbtn" id="btnFullscreen">全画面</button>
       <span class="note" id="rosterHint"></span>
     </div>
     <div class="controls no-print hidden" id="adminControls">
@@ -823,6 +840,10 @@
 </main>
 
 <!-- モーダル置き場 -->
+<div id="fsView" class="fs-view hidden">
+  <button class="fs-close" id="btnFsClose" type="button">✕ 閉じる</button>
+  <div class="fs-sheet" id="fsBody"></div>
+</div>
 <div id="modalRoot"></div>
 
 <script>
@@ -1261,12 +1282,10 @@ function unfilledRoutes(date){
 function renderRoster(){
   setupPeriodSelector();
   $("adminControls").classList.toggle("hidden", !(state.user && state.user.is_admin));
-  $("btnAxisPerson").classList.toggle("on", state.axis === "person");
-  $("btnAxisRoute").classList.toggle("on", state.axis === "route");
   $("rosterHint").textContent = state.user && state.user.is_admin
     ? "セルをタップすると変更できます。日付をタップするとその日の編集ができます。"
     : "閲覧のみ（編集は管理者だけです）";
-  if (state.axis === "person") renderPersonAxis(); else renderRouteAxis();
+  renderPersonAxis();
   renderSummary();
   renderPrintArea();
 }
@@ -1434,6 +1453,91 @@ function renderSummary(){
   });
   html += "</tbody></table></div></div>";
   area.innerHTML = html;
+}
+/* 全画面表示：紙のコース確認表（個人軸）と同じ形式で、スクショ1枚に収まるように表示する */
+function openFsView(){
+  renderFsView();
+  $("fsView").scrollTop = 0;
+  $("fsView").scrollLeft = 0;
+  $("btnFsClose").classList.remove("hidden");
+  $("fsView").classList.remove("hidden");
+}
+function closeFsView(){ $("fsView").classList.add("hidden"); }
+function renderFsView(){
+  const ps = state.periodStart;
+  const dates = periodDates(ps);
+  const plan = state.plans[ps];
+  const periodsWithData = [...new Set(state.allAssignments.map((a) => a.period_start))]
+    .filter((p) => p <= ps).sort();
+  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  const paperMode = ordered.some((e) => summaryOverride(ps, e.id));
+  const p1 = parseDateStr(dates[dates.length - 1]);
+  const planTxt = plan != null ? (plan % 60 === 0 ? (plan / 60) + "時間" : fmtHM(plan)) : "未設定";
+  const fmtH = (min) => {
+    if (min == null) return "—";
+    const s = min < 0 ? "-" : "";
+    const v = Math.round(Math.abs(min) / 6) / 10;
+    return s + (Number.isInteger(v) ? String(v) : v.toFixed(1));
+  };
+  const DOW = ["日", "月", "火", "水", "木", "金", "土"];
+  let html = '<div class="fs-head"><div class="fs-title">コース確認表（個人軸）</div>'
+    + '<div class="fs-box">対象年月 <b>' + p1.y + "年" + pad2(p1.m) + "月</b></div>"
+    + '<div class="fs-box">計画労働時間 <b>' + planTxt + "</b></div>"
+    + '<div style="margin-left:auto; font-size:12px;">○＝公休　◎＝希望休</div></div>';
+  let cols = '<col style="width:7%;">';
+  dates.forEach(() => { cols += '<col style="width:2%;">'; });
+  for (let i = 0; i < (paperMode ? 10 : 9); i++) cols += '<col style="width:3.1%;">';
+  let h1 = "", h2 = "";
+  dates.forEach((ds) => {
+    const p = parseDateStr(ds);
+    h1 += "<th>" + p.d + "</th>";
+    h2 += "<th>" + DOW[new Date(p.y, p.m - 1, p.d).getDay()] + "</th>";
+  });
+  const sumHead = "<th>時間</th><th>差</th>" + (paperMode ? "<th>超勤</th>" : "")
+    + "<th>出勤</th><th>公休</th><th>希望</th><th>年休</th>";
+  const cumHead = "<th>差</th><th>" + (paperMode ? "公休差" : "公休") + "</th><th>年休</th>";
+  html += '<table class="fs"><colgroup>' + cols + "</colgroup><thead>"
+    + '<tr><th class="nm" rowspan="2">氏名</th>' + h1
+    + '<th colspan="' + (paperMode ? 7 : 6) + '">単月</th><th colspan="3">累計</th></tr>'
+    + "<tr>" + h2 + sumHead + cumHead + "</tr></thead><tbody>";
+  ordered.forEach((e) => {
+    html += '<tr><td class="nm">' + esc(e.name) + "</td>";
+    dates.forEach((d) => {
+      const off = offAt(e.id, d);
+      const asg = assignmentOf(e.id, d);
+      if (off && off.kind === "kibou") html += '<td class="kb">◎</td>';
+      else if (off && off.kind === "nenkyu") html += "<td>年休</td>";
+      else if (asg){
+        const r = routeById(asg.route_id);
+        const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
+        html += '<td><div class="cn">' + esc(r ? r.name : "?") + '</div><div class="tm">800-' + et.replace(":", "") + "</div></td>";
+      } else html += '<td class="off">○</td>';
+    });
+    if (e.is_support){
+      for (let i = 0; i < (paperMode ? 10 : 9); i++) html += "<td>—</td>";
+    } else {
+      const s = periodStats(e.id, ps);
+      const ov = summaryOverride(ps, e.id);
+      let cumDiff = 0, cumDiffAny = false, cumKoukyu = 0, cumNenkyu = 0;
+      if (!ov){
+        periodsWithData.forEach((p) => {
+          const st = periodStats(e.id, p);
+          if (st.diff != null){ cumDiff += st.diff; cumDiffAny = true; }
+          cumKoukyu += st.koukyu; cumNenkyu += st.nenkyu;
+        });
+      }
+      html += "<td>" + fmtH(ov ? ov.hours_min : s.work) + "</td>"
+        + "<td>" + fmtH(ov ? (plan != null ? ov.hours_min - plan : null) : s.diff) + "</td>"
+        + (paperMode ? "<td>" + (ov ? fmtH(ov.overtime_min) : "—") + "</td>" : "")
+        + "<td>" + s.shukkin + "</td><td>" + s.koukyu + "</td><td>" + s.kibou + "</td><td>" + s.nenkyu + "</td>"
+        + "<td>" + (ov ? fmtH(ov.cum_diff_min) : (cumDiffAny ? fmtH(cumDiff) : "—")) + "</td>"
+        + "<td>" + (ov ? ov.cum_koukyu_diff : (paperMode ? "—" : cumKoukyu)) + "</td>"
+        + "<td>" + (ov ? ov.cum_nenkyu : cumNenkyu) + "</td>";
+    }
+    html += "</tr>";
+  });
+  html += "</tbody></table>";
+  $("fsBody").innerHTML = html;
 }
 /* 印刷用：紙の表と同じく、勤務表の右端に単月・累計の集計を付けた1枚の表 */
 function renderPrintArea(){
@@ -3355,8 +3459,9 @@ function wireEvents(){
   });
   $("btnPCalPrev").addEventListener("click", () => { pcalMonth = addMonths(pcalMonth + "-01", -1).slice(0, 7); renderPeriodCal(); });
   $("btnPCalNext").addEventListener("click", () => { pcalMonth = addMonths(pcalMonth + "-01", 1).slice(0, 7); renderPeriodCal(); });
-  $("btnAxisPerson").addEventListener("click", () => { state.axis = "person"; renderRoster(); });
-  $("btnAxisRoute").addEventListener("click", () => { state.axis = "route"; renderRoster(); });
+  $("btnFullscreen").addEventListener("click", openFsView);
+  $("btnFsClose").addEventListener("click", closeFsView);
+  $("fsBody").addEventListener("click", () => { $("btnFsClose").classList.toggle("hidden"); });
   $("btnPrint").addEventListener("click", () => {
     if (state.axis !== "person"){ state.axis = "person"; renderRoster(); }
     const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
