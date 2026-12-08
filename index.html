@@ -787,6 +787,7 @@
       <button class="cbtn" id="btnVersions">前に戻る</button>
       <button class="cbtn" id="btnCsv">CSV</button>
       <button class="cbtn" id="btnPhotoAdd">写真で追加</button>
+      <button class="cbtn" id="btnFinalize" style="background:#b03a2e; border-color:#e74c3c; color:#fff; font-weight:700;">確定</button>
     </div>
     <div class="card no-print hidden" id="photoAddPanel" style="margin-bottom:10px;">
       <h3 style="margin:0 0 6px;">希望休を写真で追加</h3>
@@ -3429,6 +3430,7 @@ function wireEvents(){
   });
   $("btnPhoto").addEventListener("click", () => $("filePhoto").click());
   $("btnPhotoAdd").addEventListener("click", togglePhotoAddPanel);
+  $("btnFinalize").addEventListener("click", finalizeRoster);
   $("btnPhotoAddPick").addEventListener("click", () => $("fileKibouPhoto").click());
   $("fileKibouPhoto").addEventListener("change", (e) => { onKibouPhotoFiles(e.target.files); e.target.value = ""; });
   $("btnPhotoAddSend").addEventListener("click", sendKibouPhoto);
@@ -3738,6 +3740,34 @@ function openMentionPicker(){
     root.querySelector('[data-act="ok"]').addEventListener("click", () => { root.remove(); resolve([...sel]); });
     root.querySelector('[data-act="cancel"]').addEventListener("click", () => { root.remove(); resolve(null); });
   });
+}
+async function finalizeRoster(){
+  const dates = periodDates(state.periodStart);
+  if (!dates.length) return;
+  const f = (s) => { const p = parseDateStr(s); return p.m + "月" + p.d + "日"; };
+  const label = f(dates[0]) + "〜" + f(dates[dates.length - 1]);
+  const key = await showChoiceDialog(
+    "表示中の勤務表（" + label + "）を確定して、メンバー全員に通知しますか？",
+    [{ key: "ok", label: "確定して通知する", cls: "primary" }, { key: "cancel", label: "やめる" }]
+  );
+  if (key !== "ok") return;
+  try {
+    const res = await fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        room: "roster", authorId: state.user.id, authorName: state.user.name,
+        body: "新しい勤務表が確定しました（" + label + "）。勤務表を確認してください。",
+      }),
+    });
+    const j = await res.json().catch(() => ({}));
+    await showChoiceDialog(
+      "勤務表の確定を通知しました（" + (j.sent != null ? j.sent : 0) + "台のスマホに送信）。",
+      [{ key: "ok", label: "OK", cls: "primary" }]
+    );
+  } catch (e) {
+    showErr("通知に失敗しました：" + (e.message || e));
+  }
 }
 function notifyOthers(body, broadcast){
   try {
