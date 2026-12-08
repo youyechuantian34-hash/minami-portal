@@ -2025,6 +2025,26 @@ function applyEndTimeRules(rows, ps){
     }
   });
 }
+/* 週（月曜始まり）の労働日数：1日＝8時間として、週40時間＝週5日まで（起算のアンカーは2026年3月16日の月曜） */
+function mondayOf(dateStr){
+  const p = parseDateStr(dateStr);
+  const dt = new Date(p.y, p.m - 1, p.d);
+  dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
+  return toDateStr(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+}
+function weekDayCounts(excludePeriodStart){
+  const map = {};
+  const seen = new Set();
+  state.allAssignments.forEach((a) => {
+    if (excludePeriodStart && a.period_start === excludePeriodStart) return;
+    const k = a.employee_id + "|" + a.date;
+    if (seen.has(k)) return;
+    seen.add(k);
+    const wk = a.employee_id + "|" + mondayOf(a.date);
+    map[wk] = (map[wk] || 0) + 1;
+  });
+  return map;
+}
 async function offerSupportFill(ps){
   const dates = periodDates(ps);
   const supports = state.employees.filter((e) => e.is_support);
@@ -2035,6 +2055,7 @@ async function offerSupportFill(ps){
   });
   const proposals = [];
   let uncoverable = 0;
+  const weekCounts = weekDayCounts(null);
   dates.forEach((d) => {
     const usedToday = new Set(
       state.allAssignments.filter((a) => a.date === d).map((a) => a.employee_id));
@@ -2043,12 +2064,15 @@ async function offerSupportFill(ps){
       if (assignmentAt(d, r.id)) return;
       if (proposals.some((p) => p.date === d && p.route_id === r.id)) return;
       const cands = supports.filter((e) =>
-        canDrive(e.id, r.id) && !offAt(e.id, d) && !usedToday.has(e.id));
+        canDrive(e.id, r.id) && !offAt(e.id, d) && !usedToday.has(e.id)
+        && (weekCounts[e.id + "|" + mondayOf(d)] || 0) < 5);
       if (!cands.length){ uncoverable++; return; }
       cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
       const pick = cands[0];
       usedToday.add(pick.id);
       counts[pick.id]++;
+      const pwk = pick.id + "|" + mondayOf(d);
+      weekCounts[pwk] = (weekCounts[pwk] || 0) + 1;
       proposals.push({ date: d, route_id: r.id, employee_id: pick.id });
     });
   });
@@ -2100,13 +2124,16 @@ async function runAutoCreate(){
         .map((o) => o.employee_id + "|" + o.date));
     const counts = {};
     regulars.forEach((e) => { counts[e.id] = 0; });
+    const weekCounts = weekDayCounts(ps);
     const rows = [];
     dates.forEach((d) => {
       const usedToday = new Set();
+      const wk = mondayOf(d);
       let liftCovered = false;
       state.routes.forEach((r) => {
         const cands = regulars.filter((e) =>
-          canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id));
+          canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id)
+          && (weekCounts[e.id + "|" + wk] || 0) < 5);
         if (!cands.length) return; // 埋まらない路線は未配置のまま
         const liftTarget = LIFT_TARGET_ROUTES.indexOf(r.id) >= 0;
         cands.sort((a, b) => {
@@ -2119,6 +2146,8 @@ async function runAutoCreate(){
         const pick = cands[0];
         usedToday.add(pick.id);
         counts[pick.id]++;
+        const pwk = pick.id + "|" + wk;
+        weekCounts[pwk] = (weekCounts[pwk] || 0) + 1;
         if (liftTarget && isLiftHolder(pick.id)) liftCovered = true;
         rows.push({
           period_start: ps, date: d, route_id: r.id, employee_id: pick.id,
@@ -2159,8 +2188,10 @@ function suggestFor(date, routeId, excludeEmpId){
   regulars.forEach((e) => {
     counts[e.id] = state.allAssignments.filter((a) => a.period_start === ps && a.employee_id === e.id).length;
   });
+  const weekCounts = weekDayCounts(null);
   const cands = regulars.filter((e) =>
-    e.id !== excludeEmpId && canDrive(e.id, routeId) && !offAt(e.id, date) && !assignmentOf(e.id, date));
+    e.id !== excludeEmpId && canDrive(e.id, routeId) && !offAt(e.id, date) && !assignmentOf(e.id, date)
+    && (weekCounts[e.id + "|" + mondayOf(date)] || 0) < 5);
   cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
   return cands[0] || null;
 }
@@ -2206,6 +2237,36 @@ function openCheck(){
       issues.push({ date: d, routeId: null, label: dayLabel + " 整備管理", text: "整備管理者が不在です", sug: null, sugName: null, note: "内勤者や上長を当てる日です" });
     }
   });
+  // 週（月〜日）6日以上＝1日8時間計算で週40時間超のチェック（期間またぎの週は前後の勤務も数える）
+  {
+    const wkMap = {};
+    const wkSeen = new Set();
+    state.allAssignments.forEach((a) => {
+      const k = a.employee_id + "|" + a.date;
+      if (wkSeen.has(k)) return;
+      wkSeen.add(k);
+      const wk = a.employee_id + "|" + mondayOf(a.date);
+      (wkMap[wk] = wkMap[wk] || []).push(a.date);
+    });
+    const periodMondays = new Set(dates.map((d) => mondayOf(d)));
+    Object.keys(wkMap).sort().forEach((wk) => {
+      const days = wkMap[wk];
+      if (days.length <= 5) return;
+      const mon = wk.split("|")[1];
+      if (!periodMondays.has(mon)) return;
+      const e = empById(Number(wk.split("|")[0]));
+      const mp = parseDateStr(mon);
+      const sunDt = new Date(mp.y, mp.m - 1, mp.d + 6);
+      const sunStr = sunDt.getFullYear() + "-" + pad2(sunDt.getMonth() + 1) + "-" + pad2(sunDt.getDate());
+      const sp = parseDateStr(sunStr);
+      issues.push({
+        date: mon, routeId: null,
+        label: mp.m + "/" + mp.d + "（月）〜" + sp.m + "/" + sp.d + "（日） 週40時間",
+        text: (e ? e.name : "?") + " さんはこの週 " + days.length + " 日勤務です（1日8時間で計算すると週40時間を超えます）",
+        sug: null, sugName: null, note: "週の上限は5日までです。どれか1日を休みにしてください",
+      });
+    });
+  }
   let html = "<h3>チェック結果</h3>";
   if (!issues.length){
     html += '<p class="note">問題は見つかりませんでした。</p>';
