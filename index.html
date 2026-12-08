@@ -201,6 +201,12 @@
   .hero-title{color:#141414; font-size:20px; font-weight:800; letter-spacing:.02em; line-height:1.25;}
   .hero-sub{color:#6b5200; font-size:11px; font-weight:700; letter-spacing:.22em; margin-top:2px;}
   .back-btn{background:none; border:none; color:var(--gold); font-size:15px; padding:6px 0;}
+  /* チャット・業務連絡では「ホームへ戻る」を画面上部に固定し、下までスクロールしてもいつでも戻れるようにする */
+  #scrChat .back-btn{
+    position:sticky; top:var(--hh,57px); z-index:45;
+    background:var(--panel); border:1px solid var(--line); border-radius:999px;
+    padding:6px 14px; margin-bottom:8px; box-shadow:0 4px 10px rgba(0,0,0,.35);
+  }
 
   /* メンバー管理 */
   .member-row{display:flex; align-items:center; gap:10px; padding:10px 4px; border-bottom:1px solid var(--line);}
