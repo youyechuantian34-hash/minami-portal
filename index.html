@@ -227,10 +227,10 @@
   table.fs{ width:100%; border-collapse:collapse; table-layout:fixed; }
   table.fs th, table.fs td{ border:1px solid #555; padding:2px 0; text-align:center; font-size:1.05em; line-height:1.3; overflow:hidden; white-space:nowrap; }
   table.fs thead th{ background:#e6e6e6; font-weight:700; }
-  table.fs th.nm, table.fs td.nm{ text-align:left; padding-left:5px; background:#f2f2f2; font-weight:700; font-size:1.15em; }
+  table.fs th.nm, table.fs td.nm{ text-align:left; padding-left:5px; background:#f2f2f2; font-weight:700; font-size:1em; }
   table.fs td .cn{ font-weight:700; font-size:0.9em; }
   table.fs td .cn.long{ font-size:0.76em; }
-  table.fs td .tm{ font-size:0.58em; color:#444; letter-spacing:-0.02em; }
+  table.fs td .tm{ font-size:0.7em; font-weight:600; color:#222; letter-spacing:-0.03em; }
   table.fs td.off{ background:#d9d9d9; font-size:1.4em; color:#333; }
   table.fs td.kb{ font-weight:800; font-size:1.3em; }
   /* チャットでは戻るボタンと希望休ミニバナーを横並びにして一緒に固定する */
@@ -1492,9 +1492,9 @@ function renderFsView(){
     + '<div class="fs-box">対象年月 <b>' + p1.y + "年" + pad2(p1.m) + "月</b></div>"
     + '<div class="fs-box">計画労働時間 <b>' + planTxt + "</b></div>"
     + '<div style="margin-left:auto; font-size:1.2em;">○＝公休　◎＝希望休</div></div>';
-  let cols = '<col style="width:7%;">';
-  dates.forEach(() => { cols += '<col style="width:2.85%;">'; });
-  cols += '<col style="width:4.65%;">';
+  let cols = '<col style="width:5.4%;">';
+  dates.forEach(() => { cols += '<col style="width:2.935%;">'; });
+  cols += '<col style="width:3.6%;">';
   let h1 = "", h2 = "";
   dates.forEach((ds) => {
     const p = parseDateStr(ds);
