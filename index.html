@@ -589,9 +589,7 @@
     </div>
     <div style="margin-top:10px;">
       <button class="cbtn" id="btnPush" style="width:100%; padding:10px; font-size:15px; font-weight:700;">投稿の通知をオンにする</button>
-      <p class="note" id="pushNote" style="margin-top:6px;">チャットや業務連絡の投稿を、このスマホに通知します。iPhoneの方は、ホーム画面に追加したアイコンから開いた状態で押してください。</p>
     </div>
-    <p class="note" style="margin-top:8px;">公開版 v1（試作）</p>
     <div class="pawpath" aria-hidden="true">
       <svg class="paw" style="width:34px;height:34px;left:12%;top:4px;transform:rotate(16deg);"><use href="#pawPrint"/></svg>
       <svg class="paw" style="width:34px;height:34px;left:26%;top:44px;transform:rotate(30deg);"><use href="#pawPrint"/></svg>
@@ -3509,11 +3507,10 @@ function urlB64ToUint8Array(base64String){
   return arr;
 }
 async function refreshPushUI(){
-  const btn = $("btnPush"), note = $("pushNote"), banner = $("pushBanner");
+  const btn = $("btnPush"), banner = $("pushBanner");
   if (!btn) return;
   if (!("serviceWorker" in navigator) || !("PushManager" in window)){
     btn.disabled = true; btn.textContent = "この開き方では通知を使えません";
-    note.textContent = "iPhoneの方は、ホーム画面に追加したアイコンから開いてください。Androidの方はChromeで開いてください。";
     if (banner) banner.classList.add("hidden");
     return;
   }
@@ -3524,33 +3521,30 @@ async function refreshPushUI(){
       btn.disabled = false;
       btn.textContent = "通知をオフにする";
       btn.classList.add("on");
-      note.textContent = "現在オンです。チャットや業務連絡の投稿が、このスマホに通知されます。止めたいときは上のボタンを押してください。";
       if (banner) banner.classList.add("hidden");
     } else if (Notification.permission === "denied"){
       btn.disabled = true; btn.textContent = "通知がブロックされています";
-      note.textContent = "スマホの設定で、このサイトの通知を許可してください。";
       if (banner) banner.classList.add("hidden");
     } else {
       // 未設定ならホーム上部にバナーで案内（タップ1回＋許可で完了）
       btn.disabled = false;
       btn.textContent = "投稿の通知をオンにする";
       btn.classList.remove("on");
-      note.textContent = "チャットや業務連絡の投稿を、このスマホに通知します。iPhoneの方は、ホーム画面に追加したアイコンから開いてください。";
       if (banner) banner.classList.remove("hidden");
     }
   } catch (e) { /* 状態表示だけなので失敗しても無視 */ }
 }
 async function enablePush(){
-  const btn = $("btnPush"), note = $("pushNote");
+  const btn = $("btnPush");
   try {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)){
-      note.textContent = "この開き方では通知を使えません。iPhoneの方は、ホーム画面に追加したアイコンから開いてください。";
+      showErr("この開き方では通知を使えません。iPhoneの方は、ホーム画面に追加したアイコンから開いてください。");
       return;
     }
     btn.disabled = true; btn.textContent = "設定中…";
     const perm = await Notification.requestPermission();
     if (perm !== "granted"){
-      note.textContent = "通知が許可されませんでした。スマホの設定で通知を許可してから、もう一度押してください。";
+      showErr("通知が許可されませんでした。スマホの設定で通知を許可してから、もう一度押してください。");
       btn.disabled = false; btn.textContent = "投稿の通知をオンにする";
       return;
     }
@@ -3570,15 +3564,14 @@ async function enablePush(){
     }, { onConflict: "endpoint" });
     if (error) throw error;
     btn.textContent = "通知はオンです";
-    note.textContent = "設定できました。チャットや業務連絡の投稿が、このスマホに通知されます。";
     refreshPushUI();
   } catch (e) {
     btn.disabled = false; btn.textContent = "投稿の通知をオンにする";
-    note.textContent = "設定に失敗しました：（" + (e.message || e) + "）ホーム画面のアイコンから開いて試してください。";
+    showErr("設定に失敗しました：（" + (e.message || e) + "）ホーム画面のアイコンから開いて試してください。");
   }
 }
 async function disablePush(){
-  const btn = $("btnPush"), note = $("pushNote");
+  const btn = $("btnPush");
   try {
     btn.disabled = true; btn.textContent = "設定中…";
     const reg = await navigator.serviceWorker.getRegistration();
@@ -3592,9 +3585,8 @@ async function disablePush(){
         if (error) throw error;
       } catch (e) { /* オフ自体は成立しているので無視 */ }
     }
-    note.textContent = "通知をオフにしました。また受け取りたいときは、上のボタンでオンにできます。";
   } catch (e) {
-    note.textContent = "オフに失敗しました：（" + (e.message || e) + "）";
+    showErr("オフに失敗しました：（" + (e.message || e) + "）");
   } finally {
     btn.disabled = false;
     refreshPushUI();
