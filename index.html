@@ -81,6 +81,11 @@
   }
   .tile .ic svg{width:25px; height:25px;}
   .wx-card{margin-top:10px; border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:8px 10px;}
+  .wxa-box{ border-radius:12px; padding:10px 12px; margin-top:10px; font-weight:700; font-size:14px; line-height:1.55; cursor:pointer; }
+  .wxa-box.warn{ background:#8e2f24; border:1px solid #e0654f; color:#ffe9e4; }
+  .wxa-box.adv{ background:#5c4d16; border:1px solid #a8892e; color:#ffedb5; font-weight:600; font-size:13px; }
+  .wxa-sub{ font-weight:600; font-size:12.5px; margin-top:5px; opacity:.9; }
+  .wxa-tap{ font-size:11px; font-weight:400; opacity:.75; margin-top:3px; }
   .wx-head{display:flex; align-items:baseline; gap:8px; margin-bottom:6px;}
   .wx-head .wx-title{font-weight:700; font-size:15px;}
   .wx-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px;}
@@ -619,6 +624,7 @@
       <button class="tile" data-goto="roster"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span>勤務表<span class="sub">シフト表</span></button>
       <button class="tile" data-goto="qa"><span class="ic">?</span>Q&amp;A<span class="sub">よくある質問</span></button>
     </div>
+    <div id="wxAlert" class="hidden"></div>
     <div id="wxCard" class="wx-card hidden">
       <div class="wx-head"><span class="wx-title">今日の天気</span><span class="note" id="wxDate"></span><span class="note" style="margin-left:auto;">タップで詳しく</span></div>
       <div class="wx-grid" id="wxGrid"></div>
@@ -971,7 +977,7 @@ function show(id){
   syncHeaderH();
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); }
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -3586,6 +3592,70 @@ function wxFromCode(c){
 }
 let wxLastLoad = 0;
 let wxData = [];
+/* 気象警報・注意報（気象庁の公式JSON：徳島県。対象は美波町・牟岐町・海陽町・那賀町） */
+const JMA_TOWNS = [
+  { code: "3638700", name: "美波町" },
+  { code: "3638300", name: "牟岐町" },
+  { code: "3638800", name: "海陽町" },
+  { code: "3636800", name: "那賀町" },
+];
+const JMA_KIND_WARN = { "02": "暴風雪警報", "03": "大雨警報", "04": "洪水警報", "05": "暴風警報", "06": "大雪警報", "07": "津波警報", "08": "高潮警報", "09": "波浪警報", "10": "浸水警報", "32": "大雨特別警報", "33": "暴風特別警報", "34": "高潮特別警報", "35": "波浪特別警報", "36": "暴風雪特別警報", "37": "大雪特別警報" };
+const JMA_KIND_ADV = { "01": "乾燥注意報", "12": "濃霧注意報", "13": "霜注意報", "14": "雷注意報", "15": "強風注意報", "16": "波浪注意報", "18": "低温注意報", "20": "なだれ注意報", "21": "着雪注意報", "22": "融雪注意報" };
+let jmaAlert = null;
+let jmaFetchedAt = 0;
+async function loadWarnings(){
+  if (jmaAlert && Date.now() - jmaFetchedAt < 10 * 60 * 1000){ renderWxAlert(); return; }
+  try {
+    const res = await fetch("https://www.jma.go.jp/bosai/warning/data/warning/360000.json");
+    if (!res.ok) return;
+    const j = await res.json();
+    const byCode = {};
+    (j.areaTypes || []).forEach((t) => (t.areas || []).forEach((a) => { byCode[a.code] = a.warnings || []; }));
+    const towns = JMA_TOWNS.map((t) => {
+      const ws = (byCode[t.code] || []).filter((w) => w.status === "発表" || w.status === "継続");
+      return {
+        name: t.name,
+        warns: ws.filter((w) => JMA_KIND_WARN[w.code]).map((w) => JMA_KIND_WARN[w.code]),
+        advs: ws.filter((w) => !JMA_KIND_WARN[w.code]).map((w) => JMA_KIND_ADV[w.code] || "注意報"),
+      };
+    });
+    jmaAlert = { time: j.reportDatetime || "", headline: j.headlineText || "", office: j.publishingOffice || "徳島地方気象台", towns };
+    jmaFetchedAt = Date.now();
+    renderWxAlert();
+  } catch (e) { /* 警報の取得に失敗しても画面は止めない */ }
+}
+function renderWxAlert(){
+  const box = $("wxAlert");
+  if (!box) return;
+  if (!jmaAlert){ box.classList.add("hidden"); box.innerHTML = ""; return; }
+  const warnTowns = jmaAlert.towns.filter((t) => t.warns.length);
+  const advTowns = jmaAlert.towns.filter((t) => !t.warns.length && t.advs.length);
+  if (!warnTowns.length && !advTowns.length){ box.classList.add("hidden"); box.innerHTML = ""; return; }
+  const line = (t, arr) => t.name + "：" + [...new Set(arr)].join("・");
+  let html;
+  if (warnTowns.length){
+    html = '<div class="wxa-box warn" id="wxaBox">⚠ 気象警報が発表されています<br>' + warnTowns.map((t) => line(t, t.warns)).join("<br>")
+      + (advTowns.length ? '<div class="wxa-sub">' + advTowns.map((t) => line(t, t.advs)).join("<br>") + "</div>" : "")
+      + '<div class="wxa-tap">タップで詳細</div></div>';
+  } else {
+    html = '<div class="wxa-box adv" id="wxaBox">気象注意報：' + advTowns.map((t) => line(t, t.advs)).join("／") + '<div class="wxa-tap">タップで詳細</div></div>';
+  }
+  box.innerHTML = html;
+  box.classList.remove("hidden");
+  $("wxaBox").addEventListener("click", openWxAlertDetail);
+}
+function openWxAlertDetail(){
+  if (!jmaAlert) return;
+  const rows = jmaAlert.towns.map((t) => {
+    const items = [...new Set([...t.warns, ...t.advs])];
+    return '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;"><b>' + t.name + "</b>：" + (items.length ? items.join("・") : "発表なし") + "</div>";
+  }).join("");
+  const dt = jmaAlert.time ? jmaAlert.time.slice(0, 10) + " " + jmaAlert.time.slice(11, 16) : "";
+  openModal('<h3 style="margin:2px 0 8px;">気象警報・注意報</h3>' + rows
+    + (jmaAlert.headline ? '<p class="note" style="margin:8px 0 2px;">' + esc(jmaAlert.headline) + "</p>" : "")
+    + '<p class="note">発表：' + esc(jmaAlert.office) + (dt ? "（" + dt + "）" : "") + "／出典：気象庁</p>"
+    + '<button class="primary" onclick="closeModal()">閉じる</button>');
+}
 async function loadWeather(){
   if (Date.now() - wxLastLoad < 30 * 60 * 1000) return;
   try {
