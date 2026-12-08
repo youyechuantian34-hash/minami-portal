@@ -350,6 +350,8 @@
   .day-route{border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px;}
   .day-route .rn{font-weight:700; margin-bottom:6px;}
   .off-row{display:flex; align-items:center; gap:8px; padding:8px 4px; border-bottom:1px solid var(--line);}
+  .off-row .off-date{flex:0 0 96px; white-space:nowrap;}
+  html.big .off-row .off-date{flex-basis:112px;}
   .off-row:last-child{border-bottom:none;}
   .mini{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; margin-left:auto;}
 
@@ -3228,17 +3230,18 @@ function renderCalendar(){
   calState.all.forEach((o) => {
     if (o.employee_id === state.user.id) return;
     const e = empById(o.employee_id);
-    (eff[o.date] = eff[o.date] || []).push({ name: e ? e.name : "?", pending: false });
+    (eff[o.date] = eff[o.date] || []).push({ id: o.employee_id, name: e ? e.name : "?", pending: false });
   });
   calState.staged.forEach((d) => {
-    (eff[d] = eff[d] || []).push({ name: state.user.name, pending: !calState.saved.has(d) });
+    (eff[d] = eff[d] || []).push({ id: state.user.id, name: state.user.name, pending: !calState.saved.has(d) });
   });
   const keys = Object.keys(eff).sort();
   let listHtml = "";
   if (!keys.length) listHtml = '<p class="note">この期間の希望休はまだありません。</p>';
   keys.forEach((d) => {
     const p = parseDateStr(d);
-    listHtml += '<div class="off-row"><span>' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span><span>"
+    eff[d].sort((a, b) => a.id - b.id);
+    listHtml += '<div class="off-row"><span class="off-date">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span><span>"
       + eff[d].map((x) => esc(x.name) + (x.pending ? "（未登録）" : "")).join("、")
       + "</span></div>";
   });
