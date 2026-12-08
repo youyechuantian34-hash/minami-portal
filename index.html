@@ -316,6 +316,12 @@
     border-radius:10px; padding:10px; font-size:16px; resize:vertical; font-family:inherit;
   }
   .compose-row{display:flex; align-items:center; gap:14px; margin-bottom:8px;}
+  .chat-search{display:flex; align-items:center; gap:8px; margin-bottom:10px;}
+  .chat-search input{
+    flex:1; min-width:0; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:10px; padding:9px 10px; font-size:16px; font-family:inherit;
+  }
+  html.big .chat-search input{font-size:19px;}
   .bc-toggle{font-size:14px; font-weight:600; color:#ffb3b3;}
   .bc-toggle input{width:18px; height:18px; vertical-align:-3px;}
   .img-preview{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:6px;}
@@ -597,6 +603,11 @@
     <div id="shiftNotice" class="shift-notice hidden">1月16日からの希望休を受け付けています<span class="sn-sub">1月16日〜2月15日の勤務表分です。受付期限は年末（12月31日）まで。希望休カレンダーから入力してください</span></div>
     <div id="chatMsgView">
       <div id="hoTitle" class="ho-title hidden"></div>
+      <div class="chat-search" id="chatSearchBar">
+        <input type="search" id="chatSearchInput" placeholder="🔍 投稿を検索（言葉・名前）">
+        <span id="chatSearchCount" class="note"></span>
+        <button class="cbtn hidden" id="btnSearchClear" type="button">✕ クリア</button>
+      </div>
       <div id="pinnedArea"></div>
       <div id="timeline" class="timeline"></div>
       <div class="card compose">
@@ -2155,7 +2166,7 @@ function downloadCsv(){
 /* ========= v3：チャット・業務連絡 ========= */
 const chatState = {
   kind: "chat", room: "shift", view: "messages",
-  messages: [], pendingImages: [],
+  messages: [], pendingImages: [], query: "",
 };
 const calState = {
   periodStart: addMonths(periodStartOf(dateToStr(new Date())), 1),
@@ -2345,6 +2356,7 @@ function openChat(kind){
   chatState.view = "messages";
   chatState.room = kind === "chat" ? "shift" : "gyomu";
   chatState.pendingImages = [];
+  resetChatSearch();
   renderImgPreview();
   $("chatInput").value = "";
   $("filterMsg").textContent = "";
@@ -2359,6 +2371,7 @@ function openChat(kind){
 function switchRoom(room){
   chatState.room = room;
   chatState.view = "messages";
+  resetChatSearch();
   applyChatView();
   renderRoomTabs();
   loadRoom(room).catch((err) =>
@@ -2450,13 +2463,28 @@ function showReaders(mid){
   showChoiceDialog("既読したメンバー（" + names.length + "人）\n" + (names.length ? names.join("\n") : "まだ誰も読んでいません"),
     [{ key: "ok", label: "閉じる", cls: "primary" }]);
 }
+function msgMatchesQuery(m, q){
+  if ((m.body || "").toLowerCase().includes(q)) return true;
+  const au = empById(m.author_id);
+  return !!au && displayName(au).toLowerCase().includes(q);
+}
+function resetChatSearch(){
+  chatState.query = "";
+  const inp = $("chatSearchInput");
+  if (inp) inp.value = "";
+  const cnt = $("chatSearchCount");
+  if (cnt) cnt.textContent = "";
+  const clr = $("btnSearchClear");
+  if (clr) clr.classList.add("hidden");
+}
 function renderTimeline(){
   const tl = $("timeline");
   tl.innerHTML = "";
   const msgs = chatState.messages;
+  const q = (chatState.query || "").trim().toLowerCase();
   const pin = $("pinnedArea");
   pin.innerHTML = "";
-  const bcs = msgs.filter((m) => m.is_broadcast);
+  const bcs = q ? [] : msgs.filter((m) => m.is_broadcast);
   if (bcs.length){
     const box = document.createElement("div");
     box.className = "pinned";
@@ -2464,12 +2492,16 @@ function renderTimeline(){
     bcs.forEach((m) => box.appendChild(buildMsgEl(m)));
     pin.appendChild(box);
   }
-  if (!msgs.length){
-    tl.innerHTML = '<p class="note" style="text-align:center;">まだ投稿がありません。</p>';
+  const shown = q ? msgs.filter((m) => msgMatchesQuery(m, q)) : msgs;
+  const cntEl = $("chatSearchCount"), clrEl = $("btnSearchClear");
+  if (cntEl) cntEl.textContent = q ? shown.length + "件ヒット" : "";
+  if (clrEl) clrEl.classList.toggle("hidden", !q);
+  if (!shown.length){
+    tl.innerHTML = '<p class="note" style="text-align:center;">' + (q ? "「" + esc((chatState.query || "").trim()) + "」に一致する投稿はありません。" : "まだ投稿がありません。") + "</p>";
     return;
   }
   let lastDay = "";
-  msgs.forEach((m) => {
+  shown.forEach((m) => {
     const d = new Date(m.created_at);
     const day = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
     if (day !== lastDay){
@@ -2482,7 +2514,7 @@ function renderTimeline(){
     }
     tl.appendChild(buildMsgEl(m));
   });
-  requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+  if (!q) requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
 }
 
 /* ---- 長押し削除 ---- */
@@ -3320,6 +3352,14 @@ function wireEvents(){
     }
   });
   $("btnSend").addEventListener("click", sendMessage);
+  $("chatSearchInput").addEventListener("input", (ev) => {
+    chatState.query = ev.target.value;
+    renderTimeline();
+  });
+  $("btnSearchClear").addEventListener("click", () => {
+    resetChatSearch();
+    renderTimeline();
+  });
   $("btnMention").addEventListener("click", async () => {
     const ids = await openMentionPicker();
     if (!ids) return;
