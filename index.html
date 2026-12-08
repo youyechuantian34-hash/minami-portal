@@ -705,6 +705,7 @@
           <button class="cbtn" id="btnMention" type="button">＠ メンション</button>
           <label class="bc-toggle"><input type="checkbox" id="chkBroadcast"> 全員に発信</label>
         </div>
+        <div id="dateHint" class="hidden" style="font-size:12.5px; color:#ffedb5; margin:2px 0 4px;"></div>
         <textarea id="chatInput" rows="2" placeholder="メッセージを入力"></textarea>
         <button class="primary" id="btnSend" style="margin-top:8px;">送信</button>
         <input type="file" id="filePhoto" accept="image/*" multiple class="hidden">
@@ -3773,29 +3774,64 @@ function wireEvents(){
     resetChatSearch();
     renderTimeline();
   });
-  /* 業務連絡の入力補助：明日・明後日・今日・本日・あした の直後に日付（M/D）を自動で添える */
+  /* 業務連絡の入力補助：明日・明後日・今日・本日・あした の直後に日付（M/D）を自動で添える。
+     変換中はヒントを表示し、変換が確定した時点で挿入する */
+  const DATE_WORDS = [["明後日", 2], ["明日", 1], ["あした", 1], ["今日", 0], ["本日", 0]];
+  function dateStrForOffset(off){
+    const d = new Date();
+    d.setDate(d.getDate() + off);
+    return (d.getMonth() + 1) + "/" + d.getDate();
+  }
+  function dateWordAt(ta){
+    const pos = ta.selectionStart;
+    if (pos == null || ta.selectionEnd !== pos) return null;
+    const before = ta.value.slice(0, pos);
+    const after = ta.value.slice(pos);
+    if (/^[0-9０-９]/.test(after)) return null;
+    for (const pair of DATE_WORDS){
+      if (before.endsWith(pair[0])) return { word: pair[0], ins: dateStrForOffset(pair[1]), pos: pos };
+    }
+    return null;
+  }
+  function applyDateInsert(ta){
+    const hit = dateWordAt(ta);
+    if (!hit) return;
+    ta.value = ta.value.slice(0, hit.pos) + hit.ins + ta.value.slice(hit.pos);
+    ta.selectionStart = ta.selectionEnd = hit.pos + hit.ins.length;
+  }
+  function showDateHint(word, ins){
+    const hint = $("dateHint");
+    if (!hint) return;
+    if (word){
+      hint.textContent = "→ " + word + ins + " と入ります";
+      hint.classList.remove("hidden");
+    } else hint.classList.add("hidden");
+  }
+  function updateDateHint(ta){
+    if (chatState.kind !== "notice"){ showDateHint(null); return; }
+    const hit = dateWordAt(ta);
+    showDateHint(hit ? hit.word : null, hit ? hit.ins : "");
+  }
+  $("chatInput").addEventListener("compositionupdate", (ev) => {
+    if (chatState.kind !== "notice") return;
+    const data = ev.data || "";
+    for (const pair of DATE_WORDS){
+      if (data.endsWith(pair[0])){ showDateHint(pair[0], dateStrForOffset(pair[1])); return; }
+    }
+    showDateHint(null);
+  });
+  $("chatInput").addEventListener("compositionend", (ev) => {
+    if (chatState.kind !== "notice") return;
+    applyDateInsert(ev.target);
+    updateDateHint(ev.target);
+  });
   $("chatInput").addEventListener("input", (ev) => {
     if (chatState.kind !== "notice") return;
     if (ev.isComposing) return;
     const it = ev.inputType || "";
-    if (it.indexOf("delete") === 0 || it === "insertFromPaste" || it === "insertFromDrop") return;
-    const ta = ev.target;
-    const pos = ta.selectionStart;
-    if (pos == null || ta.selectionEnd !== pos) return;
-    const before = ta.value.slice(0, pos);
-    const after = ta.value.slice(pos);
-    if (/^[0-9０-９]/.test(after)) return;
-    const words = [["明後日", 2], ["明日", 1], ["あした", 1], ["今日", 0], ["本日", 0]];
-    for (const pair of words){
-      if (before.endsWith(pair[0])){
-        const d = new Date();
-        d.setDate(d.getDate() + pair[1]);
-        const ins = (d.getMonth() + 1) + "/" + d.getDate();
-        ta.value = before + ins + after;
-        ta.selectionStart = ta.selectionEnd = pos + ins.length;
-        break;
-      }
-    }
+    if (it.indexOf("delete") === 0 || it === "insertFromPaste" || it === "insertFromDrop"){ updateDateHint(ev.target); return; }
+    applyDateInsert(ev.target);
+    updateDateHint(ev.target);
   });
   $("btnMention").addEventListener("click", async () => {
     const ids = await openMentionPicker();
