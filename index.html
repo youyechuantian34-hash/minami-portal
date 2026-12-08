@@ -84,14 +84,14 @@
   .wx-head{display:flex; align-items:baseline; gap:8px; margin-bottom:8px;}
   .wx-head .wx-title{font-weight:700; font-size:15px;}
   .wx-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px;}
-  .wx-item{text-align:center; background:var(--panel2); border-radius:10px; padding:8px 2px;}
+  .wx-item{text-align:center; background:var(--panel2); border-radius:10px; padding:6px 2px; overflow:hidden;}
   .wx-name{font-weight:700; font-size:14px;}
   .wx-sub{font-size:10px; color:var(--muted);}
   .wx-ic{font-size:22px; line-height:1.25;}
   .wx-tmp{font-size:13px;}
   .wx-tmp .hi{color:#ff9c9c; font-weight:700;}
   .wx-tmp .lo{color:#9cc4ff; font-weight:700;}
-  .wx-rain{font-size:11px; color:var(--muted);}
+  .wx-rain{font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
   html.big .wx-name{font-size:17px;}
   html.big .wx-sub{font-size:12px;}
   html.big .wx-tmp{font-size:16px;}
@@ -116,7 +116,7 @@
   .hdr-paw{width:18px; height:18px; color:var(--gold); opacity:.9; transform:rotate(20deg); flex:none;}
 
   /* ホームを1画面に収める（スクロール不要） */
-  #scrHome{display:flex; flex-direction:column; height:calc(100vh - 98px); height:calc(100dvh - 98px); position:relative;}
+  #scrHome{display:flex; flex-direction:column; min-height:calc(100vh - 98px); min-height:calc(100dvh - 98px); position:relative;}
   #scrHome > *{flex:none;}
   #scrHome .hero{margin-bottom:10px;}
   #scrHome .tiles{gap:10px;}
@@ -1013,7 +1013,7 @@ function fitHome(){
   const header = document.querySelector("header");
   const hh = header ? header.offsetHeight : 0;
   const h = window.innerHeight - hh - 26;
-  s.style.height = Math.max(h, 320) + "px";
+  s.style.minHeight = Math.max(h, 320) + "px";
 }
 function syncHeaderH(){
   const header = document.querySelector("header");
@@ -3449,7 +3449,8 @@ const WX_AREAS = [
 ];
 function wxFromCode(c){
   if (c === 0) return ["☀️", "晴れ"];
-  if (c === 1 || c === 2) return ["🌤️", "晴れ時々曇り"];
+  if (c === 1) return ["🌤️", "晴れ"];
+  if (c === 2) return ["🌤️", "時々曇り"];
   if (c === 3) return ["☁️", "曇り"];
   if (c === 45 || c === 48) return ["🌫️", "霧"];
   if (c >= 51 && c <= 57) return ["🌦️", "霧雨"];
