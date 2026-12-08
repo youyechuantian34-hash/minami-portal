@@ -220,18 +220,18 @@
     position:fixed; top:10px; right:10px; z-index:310; background:rgba(20,27,45,.88); color:#fff;
     border:none; border-radius:999px; padding:9px 16px; font-size:13.5px; font-weight:700;
   }
-  .fs-sheet{ min-width:880px; padding:12px; background:#fff; color:#111; }
+  .fs-sheet{ padding:10px; background:#fff; color:#111; }
   .fs-head{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
-  .fs-title{ font-size:21px; font-weight:800; }
-  .fs-box{ border:1.5px solid #111; padding:4px 10px; font-size:12.5px; }
+  .fs-title{ font-size:2.1em; font-weight:800; }
+  .fs-box{ border:1.5px solid #111; padding:4px 10px; font-size:1.25em; }
   table.fs{ width:100%; border-collapse:collapse; table-layout:fixed; }
-  table.fs th, table.fs td{ border:1px solid #555; padding:2px 0; text-align:center; font-size:10.5px; line-height:1.3; overflow:hidden; white-space:nowrap; }
+  table.fs th, table.fs td{ border:1px solid #555; padding:2px 0; text-align:center; font-size:1.05em; line-height:1.3; overflow:hidden; white-space:nowrap; }
   table.fs thead th{ background:#e6e6e6; font-weight:700; }
-  table.fs th.nm, table.fs td.nm{ text-align:left; padding-left:5px; background:#f2f2f2; font-weight:700; font-size:11.5px; }
-  table.fs td .cn{ font-weight:700; font-size:11px; }
-  table.fs td .tm{ font-size:8.5px; color:#444; }
-  table.fs td.off{ background:#d9d9d9; font-size:14px; color:#333; }
-  table.fs td.kb{ font-weight:800; font-size:13px; }
+  table.fs th.nm, table.fs td.nm{ text-align:left; padding-left:5px; background:#f2f2f2; font-weight:700; font-size:1.15em; }
+  table.fs td .cn{ font-weight:700; font-size:1.1em; }
+  table.fs td .tm{ font-size:0.85em; color:#444; }
+  table.fs td.off{ background:#d9d9d9; font-size:1.4em; color:#333; }
+  table.fs td.kb{ font-weight:800; font-size:1.3em; }
   /* チャットでは戻るボタンと希望休ミニバナーを横並びにして一緒に固定する */
   #scrChat .chat-topbar{
     position:sticky; top:var(--hh,57px); z-index:45;
@@ -1455,12 +1455,19 @@ function renderSummary(){
   area.innerHTML = html;
 }
 /* 全画面表示：紙のコース確認表（個人軸）と同じ形式で、スクショ1枚に収まるように表示する */
+function fitFs(){
+  // 画面幅いっぱいに表が収まるよう、幅の1%を基準サイズにして全体を拡縮する
+  const w = $("fsView").clientWidth;
+  if (w) $("fsBody").style.fontSize = (w / 100) + "px";
+}
 function openFsView(){
   renderFsView();
   $("fsView").scrollTop = 0;
   $("fsView").scrollLeft = 0;
   $("btnFsClose").classList.remove("hidden");
   $("fsView").classList.remove("hidden");
+  fitFs();
+  setTimeout(fitFs, 300);
 }
 function closeFsView(){ $("fsView").classList.add("hidden"); }
 function renderFsView(){
@@ -1483,7 +1490,7 @@ function renderFsView(){
   let html = '<div class="fs-head"><div class="fs-title">コース確認表（個人軸）</div>'
     + '<div class="fs-box">対象年月 <b>' + p1.y + "年" + pad2(p1.m) + "月</b></div>"
     + '<div class="fs-box">計画労働時間 <b>' + planTxt + "</b></div>"
-    + '<div style="margin-left:auto; font-size:12px;">○＝公休　◎＝希望休</div></div>';
+    + '<div style="margin-left:auto; font-size:1.2em;">○＝公休　◎＝希望休</div></div>';
   let cols = '<col style="width:7%;">';
   dates.forEach(() => { cols += '<col style="width:2%;">'; });
   for (let i = 0; i < (paperMode ? 10 : 9); i++) cols += '<col style="width:3.1%;">';
@@ -3460,6 +3467,7 @@ function wireEvents(){
   $("btnPCalPrev").addEventListener("click", () => { pcalMonth = addMonths(pcalMonth + "-01", -1).slice(0, 7); renderPeriodCal(); });
   $("btnPCalNext").addEventListener("click", () => { pcalMonth = addMonths(pcalMonth + "-01", 1).slice(0, 7); renderPeriodCal(); });
   $("btnFullscreen").addEventListener("click", openFsView);
+  window.addEventListener("resize", () => { if (!$("fsView").classList.contains("hidden")) fitFs(); });
   $("btnFsClose").addEventListener("click", closeFsView);
   $("fsBody").addEventListener("click", () => { $("btnFsClose").classList.toggle("hidden"); });
   $("btnPrint").addEventListener("click", () => {
