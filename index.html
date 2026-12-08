@@ -84,7 +84,9 @@
   .wx-head{display:flex; align-items:baseline; gap:8px; margin-bottom:6px;}
   .wx-head .wx-title{font-weight:700; font-size:15px;}
   .wx-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px;}
-  .wx-item{text-align:center; background:var(--panel2); border-radius:10px; padding:6px 2px; overflow:hidden;}
+  .wx-item{text-align:center; background:var(--panel2); border-radius:10px; padding:6px 2px; overflow:hidden; cursor:pointer;}
+  .wx-item:active{border-color:var(--gold);}
+  .wx-item{border:1px solid transparent;}
   .wx-name{font-weight:700; font-size:14px;}
   .wx-sub{font-size:10px; color:var(--muted);}
   .wx-ic{font-size:19px; line-height:1.3; white-space:nowrap;}
@@ -593,7 +595,7 @@
       <button class="tile" data-goto="qa"><span class="ic">?</span>Q&amp;A<span class="sub">よくある質問</span></button>
     </div>
     <div id="wxCard" class="wx-card hidden">
-      <div class="wx-head"><span class="wx-title">今日の天気</span><span class="note" id="wxDate"></span></div>
+      <div class="wx-head"><span class="wx-title">今日の天気</span><span class="note" id="wxDate"></span><span class="note" style="margin-left:auto;">タップで詳しく</span></div>
       <div class="wx-grid" id="wxGrid"></div>
     </div>
     <div id="adminEntry" class="hidden" style="margin-top:12px;">
@@ -3477,13 +3479,15 @@ function wxFromCode(c){
   return ["☁️", "曇り"];
 }
 let wxLastLoad = 0;
+let wxData = [];
 async function loadWeather(){
   if (Date.now() - wxLastLoad < 30 * 60 * 1000) return;
   try {
     const url = "https://api.open-meteo.com/v1/forecast?latitude=" + WX_AREAS.map((a) => a.lat).join(",")
       + "&longitude=" + WX_AREAS.map((a) => a.lon).join(",")
       + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-      + "&timezone=Asia%2FTokyo&forecast_days=1";
+      + "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code"
+      + "&timezone=Asia%2FTokyo&forecast_days=2";
     const res = await fetch(url);
     if (!res.ok) return;
     const data = await res.json();
@@ -3499,16 +3503,72 @@ async function loadWeather(){
       const hi = dy.temperature_2m_max ? Math.round(dy.temperature_2m_max[0]) : "-";
       const lo = dy.temperature_2m_min ? Math.round(dy.temperature_2m_min[0]) : "-";
       const pp = dy.precipitation_probability_max && dy.precipitation_probability_max[0] != null ? Math.round(dy.precipitation_probability_max[0]) : null;
-      html += '<div class="wx-item"><div class="wx-name">' + a.name + '</div><div class="wx-sub">' + a.sub + "</div>"
+      html += '<div class="wx-item" data-wxi="' + i + '"><div class="wx-name">' + a.name + '</div><div class="wx-sub">' + a.sub + "</div>"
         + '<div class="wx-ic">' + w[0] + ' <span class="wx-tmp"><span class="hi">' + hi + '°</span>／<span class="lo">' + lo + '°</span></span></div>'
         + '<div class="wx-rain">' + w[1] + (pp != null ? "・☂" + pp + "%" : "") + "</div></div>";
     });
     if (!html) return;
+    wxData = list;
     $("wxGrid").innerHTML = html;
+    $("wxGrid").querySelectorAll(".wx-item").forEach((el) => {
+      el.addEventListener("click", () => openWxDetail(Number(el.getAttribute("data-wxi"))));
+    });
     $("wxCard").classList.remove("hidden");
     wxLastLoad = Date.now();
     fitHome();
   } catch (e) { /* 天気が取れないときは表示しない */ }
+}
+function openWxDetail(i){
+  const a = WX_AREAS[i], d = wxData[i];
+  if (!a || !d || !d.daily || !d.hourly) return;
+  const dy = d.daily, hr = d.hourly;
+  const w = wxFromCode(dy.weather_code ? dy.weather_code[0] : 3);
+  const hi = dy.temperature_2m_max ? Math.round(dy.temperature_2m_max[0]) : "-";
+  const lo = dy.temperature_2m_min ? Math.round(dy.temperature_2m_min[0]) : "-";
+  const today = dy.time ? dy.time[0] : "";
+  const idx = [];
+  (hr.time || []).forEach((t, j) => { if (t.indexOf(today) === 0) idx.push(j); });
+  // 雨が降りそうな時間帯（降水確率30%以上または降水量あり）をまとめる
+  const wet = idx.map((j) => {
+    const pp = hr.precipitation_probability ? hr.precipitation_probability[j] : null;
+    const pr = hr.precipitation ? hr.precipitation[j] : null;
+    return { h: Number(hr.time[j].slice(11, 13)), pp: pp, pr: pr, wet: (pp != null && pp >= 30) || (pr != null && pr >= 0.1) };
+  });
+  let ranges = "", run = null;
+  const flush = () => {
+    if (!run) return;
+    ranges += '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">☂ '
+      + run.from + "時〜" + run.to + "時ごろ　雨の可能性 最大" + run.max + "%</div>";
+    run = null;
+  };
+  wet.forEach((x) => {
+    if (x.wet){
+      if (!run) run = { from: x.h, to: x.h + 1, max: x.pp || 0 };
+      else { run.to = x.h + 1; run.max = Math.max(run.max, x.pp || 0); }
+    } else flush();
+  });
+  flush();
+  if (!ranges) ranges = '<div style="padding:7px 10px; background:var(--panel2); border-radius:8px; margin-bottom:6px;">今日は雨の心配はなさそうです</div>';
+  // 3時間ごとの予報
+  let strip = '<div style="display:grid; grid-template-columns:repeat(6,1fr); gap:6px; text-align:center; margin-top:10px;">';
+  [6, 9, 12, 15, 18, 21].forEach((h) => {
+    const j = idx[h];
+    if (j == null) return;
+    const hw = wxFromCode(hr.weather_code ? hr.weather_code[j] : 3);
+    const t = hr.temperature_2m ? Math.round(hr.temperature_2m[j]) : "-";
+    const pp = hr.precipitation_probability ? hr.precipitation_probability[j] : null;
+    strip += '<div style="background:var(--panel2); border-radius:8px; padding:6px 2px;"><div style="font-size:11px; color:var(--muted);">'
+      + h + '時</div><div style="font-size:18px;">' + hw[0] + '</div><div style="font-size:12.5px;">' + t
+      + '°</div><div style="font-size:10.5px; color:var(--muted);">☂' + (pp != null ? Math.round(pp) + "%" : "-") + "</div></div>";
+  });
+  strip += "</div>";
+  openModal(
+    '<div style="font-weight:700; font-size:17px; margin-bottom:2px;">' + a.name + "（" + a.sub + "）</div>"
+    + '<div style="margin-bottom:10px;">' + w[0] + " " + w[1] + '　<span style="color:#ff9c9c; font-weight:700;">' + hi + '°</span>／<span style="color:#9cc4ff; font-weight:700;">' + lo + "°</span></div>"
+    + '<div style="font-weight:700; margin-bottom:6px;">雨の時間帯</div>' + ranges + strip
+    + '<button class="ghost" id="wxClose" style="margin-top:12px;">閉じる</button>'
+  );
+  $("wxClose").addEventListener("click", closeModal);
 }
 
 /* ---- Webプッシュ通知 ---- */
