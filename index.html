@@ -1184,6 +1184,8 @@ const HOLIDAY_NAMES = {
 };
 const HOLIDAYS = new Set(Object.keys(HOLIDAY_NAMES));
 function isFreeRoute(r){ return /^フリ/.test(r.name || ""); }
+function isTenjoRoute(r){ return (r.name || "") === "添乗"; }
+function isSpecialRoute(r){ return isFreeRoute(r) || isTenjoRoute(r); }
 const QUAL_DEFS = [
   { key: "lift", label: "リフト" },
   { key: "unkan", label: "運行管理者" },
@@ -1197,7 +1199,7 @@ function isLiftHolder(empId){ return hasQual(empId, "lift"); }
 function inUnkanPool(empId){ return hasQual(empId, "unkan") || hasQual(empId, "unkan_holder"); }
 function inSeibiPool(empId){ return hasQual(empId, "seibi") || hasQual(empId, "seibi_holder"); }
 function unfilledRoutes(date){
-  return state.routes.filter((r) => !isFreeRoute(r) && !assignmentAt(date, r.id));
+  return state.routes.filter((r) => !isSpecialRoute(r) && !assignmentAt(date, r.id));
 }
 function renderRoster(){
   setupPeriodSelector();
@@ -1255,14 +1257,14 @@ function renderRouteAxis(){
   let html = '<div class="tbl-wrap"><table class="roster"><thead><tr><th class="name-col">路線</th>' + dayHeadCells(dates) + "</tr></thead><tbody>";
   const hasDec = dates.some((d) => parseDateStr(d).m === 12);
   state.routes.forEach((r) => {
-    if (isFreeRoute(r) && !hasDec) return; // フリー・フリー2は12月だけ表示
+    if (isSpecialRoute(r) && !hasDec && !dates.some((d) => assignmentAt(d, r.id))) return; // フリー・フリー2は12月だけ表示。添乗は配置のある期間だけ表示
     html += '<tr><td class="name-col">' + esc(r.name) + '<span class="tm" style="display:block;font-size:10px;color:var(--muted);">' + shortTime(r.end_min) + "〜" + shortTime(r.end_max) + "</span></td>";
     dates.forEach((d) => {
       const asg = assignmentAt(d, r.id);
       if (asg){
         const e = empById(asg.employee_id);
         html += '<td class="cell" data-emp="' + asg.employee_id + '" data-date="' + d + '">' + esc(e ? e.name : "?") + "</td>";
-      } else if (isFreeRoute(r)) {
+      } else if (isSpecialRoute(r)) {
         html += '<td class="ncell">―</td>';
       } else {
         html += '<td class="unfilled">未配置</td>';
@@ -1497,7 +1499,7 @@ function openCellEditor(empId, date){
   const p = parseDateStr(date);
   let opts = "";
   state.routes.forEach((r) => {
-    if (isFreeRoute(r) && parseDateStr(date).m !== 12) return; // フリー・フリー2は12月だけ表示
+    if (isSpecialRoute(r) && parseDateStr(date).m !== 12 && !assignmentAt(date, r.id)) return; // フリー・フリー2は12月だけ表示。添乗は配置のある日だけ表示
     const ok = canDrive(empId, r.id);
     opts += '<button class="opt" data-route="' + r.id + '">' + esc(r.name) + (ok ? "" : ' <span class="w">⚠担当外</span>') + "</button>";
   });
@@ -1638,7 +1640,7 @@ function openDayEditor(date){
   dayEditing = { date: date };
   let rows = "";
   state.routes.forEach((r) => {
-    if (isFreeRoute(r) && parseDateStr(date).m !== 12) return; // フリー・フリー2は12月だけ表示
+    if (isSpecialRoute(r) && parseDateStr(date).m !== 12 && !assignmentAt(date, r.id)) return; // フリー・フリー2は12月だけ表示。添乗は配置のある日だけ表示
     const asg = assignmentAt(date, r.id);
     const capable = state.employees.filter((e) => canDrive(e.id, r.id));
     const others = state.employees.filter((e) => !canDrive(e.id, r.id));
@@ -1851,7 +1853,7 @@ async function offerSupportFill(ps){
     const usedToday = new Set(
       state.allAssignments.filter((a) => a.date === d).map((a) => a.employee_id));
     state.routes.forEach((r) => {
-      if (isFreeRoute(r)) return;
+      if (isSpecialRoute(r)) return;
       if (assignmentAt(d, r.id)) return;
       if (proposals.some((p) => p.date === d && p.route_id === r.id)) return;
       const cands = supports.filter((e) =>
@@ -1983,7 +1985,7 @@ function openCheck(){
   dates.forEach((d) => {
     const p = parseDateStr(d);
     state.routes.forEach((r) => {
-      if (isFreeRoute(r)) return;
+      if (isSpecialRoute(r)) return;
       const asg = assignmentAt(d, r.id);
       const label = p.m + "/" + p.d + "（" + weekdayJa(d) + "） " + r.name;
       if (!asg){
@@ -2305,7 +2307,7 @@ function renderRoomTabs(){
   wrap.innerHTML = "";
   const rooms = chatState.kind === "chat" ? CHAT_ROOMS
     : [{ id: "gyomu", label: "全体" }].concat(
-        state.routes.filter((r) => !isFreeRoute(r))
+        state.routes.filter((r) => !isSpecialRoute(r))
           .map((r) => ({ id: "gyomu-r" + r.id, label: r.name })));
   rooms.forEach((r) => {
     const b = document.createElement("button");
