@@ -963,7 +963,11 @@ async function loadBase(){
     });
   } catch (e) { /* 資格テーブル未作成の間は資格なしとして扱う */ }
   state.plans = {};
-  pl.data.forEach((p) => { state.plans[p.period_start] = p.planned_minutes; });
+  state.planKoukyu = {};
+  pl.data.forEach((p) => {
+    state.plans[p.period_start] = p.planned_minutes;
+    if (p.koukyu_days != null) state.planKoukyu[p.period_start] = p.koukyu_days;
+  });
 }
 async function loadRosterData(){
   const [asg, off] = await Promise.all([
@@ -1496,7 +1500,7 @@ function renderSummary(){
   const regulars = state.employees.filter((e) => !e.is_support);
   const paperMode = regulars.some((e) => summaryOverride(ps, e.id));
   let html = '<div class="card" style="margin-top:12px;"><h3 style="margin:0 0 4px;">集計（正社員）</h3>'
-    + '<p class="note">単月の計画労働時間：' + (plan != null ? fmtHM(plan) : "未設定") + "　／　労働時間＝退勤 − 8:00 − 休憩1時間</p>"
+    + '<p class="note">単月の計画労働時間：' + (plan != null ? fmtHM(plan) : "未設定") + ((state.planKoukyu && state.planKoukyu[ps] != null) ? "　／　公休数の設定：" + state.planKoukyu[ps] + "日" : "") + "　／　労働時間＝退勤 − 8:00 − 休憩1時間</p>"
     + '<div class="sum-scroll"><table class="sum"><thead><tr>'
     + "<th class='nm'>名前</th><th>単月 時間</th><th>単月 時間差</th>" + (paperMode ? "<th>超勤</th>" : "") + "<th>出勤</th><th>公休</th><th>希望休</th><th>年休</th>"
     + "<th>累計 時間差</th><th>" + (paperMode ? "累計 公休差" : "累計 公休") + "</th><th>累計 年休</th></tr></thead><tbody>";
@@ -1956,11 +1960,13 @@ function openPlanDialog(){
   const ps = state.periodStart;
   const p = parseDateStr(ps);
   const cur = state.plans[ps];
+  const curK = state.planKoukyu ? state.planKoukyu[ps] : null;
   openModal(
-    "<h3>計画労働時間の設定</h3>"
+    "<h3>計画時間・公休数の設定</h3>"
     + '<p class="note">期間：' + p.y + "年" + p.m + "月16日 〜 " + periodEndOf(ps) + "</p>"
-    + '<p class="note">現在：' + (cur != null ? fmtHM(cur) : "未設定") + "</p>"
+    + '<p class="note">現在：計画時間 ' + (cur != null ? fmtHM(cur) : "未設定") + "／公休数 " + (curK != null ? curK + "日" : "未設定") + "</p>"
     + '<div class="row"><span>計画時間</span><input type="number" id="planHours" min="0" step="0.5" value="' + (cur != null ? String(cur / 60) : "") + '"><span>時間</span></div>'
+    + '<div class="row"><span>公休数</span><input type="number" id="planKoukyu" min="0" max="31" step="1" value="' + (curK != null ? String(curK) : "") + '"><span>日（1人あたり・空欄で未設定）</span></div>'
     + '<p class="note" id="planMsg"></p>'
     + '<button class="primary" id="planSave">保存する</button>'
     + (cur != null ? '<button class="danger" id="planClear" style="margin-top:8px;">未設定に戻す</button>' : "")
@@ -1973,14 +1979,25 @@ function openPlanDialog(){
       $("planMsg").textContent = "時間を入力してください（例：189）。";
       return;
     }
+    const kv = $("planKoukyu").value.trim();
+    let koukyu = null;
+    if (kv !== ""){
+      if (!/^\d+$/.test(kv) || Number(kv) > 31){
+        $("planMsg").textContent = "公休数は0〜31の日数で入力してください（空欄なら未設定）。";
+        return;
+      }
+      koukyu = Number(kv);
+    }
     const btn = $("planSave");
     btn.disabled = true; btn.textContent = "保存中…";
     try {
       const minutes = Math.round(Number(v) * 60);
       const { error } = await sb.from("period_plans")
-        .upsert({ period_start: ps, planned_minutes: minutes }, { onConflict: "period_start" });
+        .upsert({ period_start: ps, planned_minutes: minutes, koukyu_days: koukyu }, { onConflict: "period_start" });
       if (error) throw error;
       state.plans[ps] = minutes;
+      if (!state.planKoukyu) state.planKoukyu = {};
+      if (koukyu != null) state.planKoukyu[ps] = koukyu; else delete state.planKoukyu[ps];
       closeModal();
       renderRoster();
     } catch (err) {
@@ -1994,6 +2011,7 @@ function openPlanDialog(){
       const { error } = await sb.from("period_plans").delete().eq("period_start", ps);
       if (error) throw error;
       delete state.plans[ps];
+      if (state.planKoukyu) delete state.planKoukyu[ps];
       closeModal();
       renderRoster();
     } catch (err) {
@@ -2301,6 +2319,24 @@ function openCheck(){
         sug: null, sugName: null, note: "週の上限は5日までです。どれか1日を休みにしてください",
       });
     });
+  }
+  // 公休数の設定がある期間：正社員の公休日数が設定と違う人を挙げる
+  {
+    const targetK = state.planKoukyu ? state.planKoukyu[ps] : null;
+    if (targetK != null){
+      state.employees.filter((e) => !e.is_support).forEach((e) => {
+        const st = periodStats(e.id, ps);
+        if (st.koukyu !== targetK){
+          issues.push({
+            date: ps, routeId: null,
+            label: "公休数",
+            text: e.name + " さんの公休は " + st.koukyu + " 日です（設定は " + targetK + " 日）",
+            sug: null, sugName: null,
+            note: st.koukyu < targetK ? "休みが設定より少ないです" : "休みが設定より多いです",
+          });
+        }
+      });
+    }
   }
   let html = "<h3>チェック結果</h3>";
   if (!issues.length){
