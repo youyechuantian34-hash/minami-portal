@@ -226,6 +226,15 @@
     background:#39415a; color:#fff; font-size:12.5px; font-weight:700; border-radius:999px; padding:6px 14px;
     box-shadow:0 4px 12px rgba(0,0,0,.4); white-space:nowrap;
   }
+  .update-bar{
+    position:fixed; top:0; left:0; right:0; z-index:200;
+    background:#ffd21f; color:#141414; display:flex; align-items:center; justify-content:space-between;
+    padding:10px 14px; font-size:14.5px; font-weight:700; box-shadow:0 2px 10px rgba(0,0,0,.4);
+  }
+  .update-bar button{
+    background:#141414; color:#ffd21f; border:none; border-radius:999px;
+    padding:7px 18px; font-size:14px; font-weight:700; cursor:pointer; white-space:nowrap;
+  }
   /* 全画面（紙のコース確認表形式）表示 */
   .fs-view{ position:fixed; inset:0; background:#fff; z-index:300; overflow:auto; -webkit-overflow-scrolling:touch; }
   .fs-close{
@@ -584,6 +593,7 @@
   </div>
 </header>
 <div id="offlineBar" class="offline-bar hidden">オフライン：前回開いたときの内容を表示しています</div>
+<div id="updateBar" class="update-bar hidden"><span>新しい版があります</span><button type="button" id="btnUpdateNow">更新する</button></div>
 
 <main>
   <div id="keyWarn" class="warn hidden">⚠ Supabaseのキーが未設定です。index.html 先頭の設定ブロックに Publishable キーを貼ってください。このままではデータに接続できません。</div>
@@ -4576,6 +4586,24 @@ async function init(){
   wireEvents();
   if ("serviceWorker" in navigator){
     navigator.serviceWorker.register("/sw.js").catch(() => {});
+    // 更新お知らせバナー：新しいサービスワーカーに切り替わったら知らせる（初回登録時は出さない）
+    let swControlled = !!navigator.serviceWorker.controller;
+    let updateReloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!swControlled){ swControlled = true; return; }
+      if (updateReloading) return;
+      const bar = $("updateBar");
+      if (bar) bar.classList.remove("hidden");
+    });
+    const btnUp = $("btnUpdateNow");
+    if (btnUp) btnUp.addEventListener("click", () => { updateReloading = true; location.reload(); });
+    const checkSwUpdate = () => {
+      navigator.serviceWorker.getRegistration()
+        .then((reg) => { if (reg) reg.update().catch(() => {}); })
+        .catch(() => {});
+    };
+    setInterval(checkSwUpdate, 30 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSwUpdate(); });
   }
   const syncOfflineBar = () => {
     const b = $("offlineBar");
