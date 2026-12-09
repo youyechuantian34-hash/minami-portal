@@ -388,6 +388,10 @@
   .ho-title{font-weight:700; font-size:15px; color:var(--gold); margin:10px 2px 0;}
   .msg-time{font-size:10px; color:var(--muted); margin-top:2px; padding:0 4px;}
   .msg-read{font-size:10px; color:var(--gold); margin-top:1px; padding:0 4px; cursor:pointer;}
+  .rx-area{display:flex; flex-wrap:wrap; gap:4px; margin-top:3px; padding:0 2px;}
+  .rx-chip{border:1px solid var(--line); background:var(--panel2); color:inherit; border-radius:999px; padding:1px 8px; font-size:12px; line-height:1.5; cursor:pointer;}
+  .rx-chip.mine{background:#ffd21f; border-color:#ffd21f; color:#141414; font-weight:700;}
+  .rx-add{color:var(--muted); padding:1px 7px;}
   .pname{cursor:pointer;}
   .msg-imgs img{width:104px; height:104px; object-fit:cover; border-radius:8px; margin:6px 6px 0 0; cursor:pointer;}
   .pinned{border:2px solid var(--red); border-radius:12px; padding:10px; margin-bottom:12px; background:#2a1518;}
@@ -2570,6 +2574,7 @@ const calState = {
   staged: new Set(), saved: new Set(), all: [], loaded: false,
 };
 const KIBOU_FIXED_UNTIL = "2027-01-15"; // この日までの勤務は確定済み。希望休は受け付けず、変更は管理者の中田へ報告
+const KIBOU_DEADLINE = "2026-12-31"; // 現在受付中の希望休の締切日（期間ごとにバナーの文面と一緒に差し替える）
 state.unread = { shift: 0, zatsudan: 0, gyomu: 0 };
 const CHAT_ROOMS = [
   { id: "shift", label: "メッセージ" },
@@ -2617,6 +2622,7 @@ async function refreshBadges(){
     const { data, error } = await sb.from("chat_messages")
       .select("id,room,created_at")
       .neq("author_id", state.user.id)
+      .not("body", "like", "[[reaction:%")
       .gt("created_at", floorIso)
       .order("created_at", { ascending: false })
       .limit(1000);
@@ -2710,6 +2716,21 @@ async function markReads(room){
   } catch (e) { /* 既読記録の失敗は無視 */ }
 }
 
+function updateKibouCountdown(){
+  const sub = document.querySelector("#shiftNotice .sn-sub");
+  if (!sub) return;
+  if (!sub.dataset.base) sub.dataset.base = sub.textContent;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dl = parseDateStr(KIBOU_DEADLINE);
+  const dd = new Date(dl.y, dl.m - 1, dl.d);
+  const diff = Math.round((dd - today) / 86400000);
+  let tail = "";
+  if (diff > 0) tail = "（締切まであと" + diff + "日）";
+  else if (diff === 0) tail = "（今日が締切です）";
+  else tail = "（締切は終了しました）";
+  sub.textContent = sub.dataset.base + tail;
+}
 function renderRoomTabs(){
   const wrap = $("roomTabs");
   wrap.innerHTML = "";
@@ -2732,6 +2753,7 @@ function renderRoomTabs(){
   $("calBtnRow").classList.toggle("hidden", !isShift);
   $("shiftViewTabs").classList.toggle("hidden", !isShift);
   $("shiftNotice").classList.toggle("hidden", !isShift);
+  if (isShift) updateKibouCountdown();
   const ho = chatState.kind === "notice" && isHandoverRoom(chatState.room);
   const hoRoute = ho ? handoverRouteOf(chatState.room) : null;
   $("hoTitle").classList.toggle("hidden", !ho);
@@ -2836,10 +2858,32 @@ function buildMsgEl(m){
   const rn = (chatState.reads && chatState.reads[m.id]) ? chatState.reads[m.id].size : 0;
   if (own) inner += '<div class="msg-read" data-mid="' + m.id + '">' + (rn ? "既読 " + rn : "未読") + "</div>";
   else if (rn) inner += '<div class="msg-read" data-mid="' + m.id + '">既読 ' + rn + "</div>";
+  if (reactionsAllowed(chatState.room)){
+    const rxm = (chatState.reactionMap && chatState.reactionMap[m.id]) || {};
+    let rx = "";
+    REACTION_EMOJIS.forEach((e) => {
+      const set = rxm[e];
+      if (set && set.size){
+        const mine = state.user && set.has(state.user.id);
+        rx += '<button type="button" class="rx-chip' + (mine ? " mine" : "") + '" data-rx="' + e + '">' + e + " " + set.size + "</button>";
+      }
+    });
+    inner += '<div class="rx-area">' + rx + '<button type="button" class="rx-chip rx-add" data-rxadd="1">＋</button></div>';
+  }
   row.innerHTML = inner;
   row.querySelectorAll(".msg-read").forEach((el) => {
     el.addEventListener("click", () => showReaders(m.id));
   });
+  const rxArea = row.querySelector(".rx-area");
+  if (rxArea){
+    rxArea.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    rxArea.addEventListener("click", (ev) => ev.stopPropagation());
+    rxArea.querySelectorAll("[data-rx]").forEach((b) => {
+      b.addEventListener("click", () => toggleReaction(m.id, b.dataset.rx));
+    });
+    const addB = rxArea.querySelector("[data-rxadd]");
+    if (addB) addB.addEventListener("click", () => openReactionPicker(m.id));
+  }
   row.querySelectorAll(".msg-imgs img").forEach((im) => {
     im.addEventListener("click", () => {
       openModal('<img src="' + im.src + '" style="width:100%; border-radius:10px;" alt="写真">'
@@ -2872,7 +2916,7 @@ function buildMsgEl(m){
     });
   } else if (!own){
     row.addEventListener("click", (ev) => {
-      if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read")) return;
+      if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read") || ev.target.closest(".rx-area")) return;
       addMentionByTap(m.author_id);
     });
   }
@@ -2908,10 +2952,62 @@ function scrollSearchIntoView(){
     window.scrollTo(0, Math.max(0, y));
   });
 }
+/* ---- チャットのリアクション（投稿への絵文字合図） ----
+   実体は同じルームへの特殊投稿 [[reaction:対象id:絵文字]]。タイムラインには出さず、
+   対象の投稿の下に件数チップとして表示する。もう一度押すと取り消し（自分の行を削除）。 */
+const REACTION_EMOJIS = ["👍", "👌", "❤️", "😆", "🙏"];
+function parseReaction(m){
+  if (!m || typeof m.body !== "string") return null;
+  const mm = m.body.match(/^\[\[reaction:(\d+):(.+)\]\]$/);
+  if (!mm) return null;
+  return { target: Number(mm[1]), emoji: mm[2] };
+}
+function reactionsAllowed(room){ return room === "shift" || room === "gyomu"; }
+function buildReactionMaps(all){
+  const map = {}, mine = {};
+  (all || []).forEach((m) => {
+    const r = parseReaction(m);
+    if (!r) return;
+    if (!map[r.target]) map[r.target] = {};
+    if (!map[r.target][r.emoji]) map[r.target][r.emoji] = new Set();
+    map[r.target][r.emoji].add(m.author_id);
+    if (state.user && m.author_id === state.user.id) mine[r.target + "|" + r.emoji] = m.id;
+  });
+  chatState.reactionMap = map;
+  chatState.myReactions = mine;
+}
+async function toggleReaction(targetId, emoji){
+  if (!state.user || !reactionsAllowed(chatState.room)) return;
+  const key = targetId + "|" + emoji;
+  const mineId = chatState.myReactions && chatState.myReactions[key];
+  try {
+    if (mineId){
+      const { error } = await sb.from("chat_messages").delete().eq("id", mineId);
+      if (error) throw error;
+    } else {
+      const { error } = await sb.from("chat_messages").insert({
+        room: chatState.room, author_id: state.user.id,
+        body: "[[reaction:" + targetId + ":" + emoji + "]]",
+        is_broadcast: false, images: [],
+      });
+      if (error) throw error;
+    }
+  } catch (e) { /* 失敗しても再読み込みで表示を実態に戻す */ }
+  await loadRoom(chatState.room);
+}
+async function openReactionPicker(targetId){
+  const opts = REACTION_EMOJIS.map((e, i) => ({ key: "e" + i, label: e }));
+  opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
+  const sel = await showChoiceDialog("リアクションを選んでください", opts);
+  if (!sel || sel === "cancel") return;
+  const emoji = REACTION_EMOJIS[Number(sel.slice(1))];
+  if (emoji) toggleReaction(targetId, emoji);
+}
 function renderTimeline(){
   const tl = $("timeline");
   tl.innerHTML = "";
-  const msgs = chatState.messages;
+  buildReactionMaps(chatState.messages);
+  const msgs = (chatState.messages || []).filter((m) => !parseReaction(m));
   const q = (chatState.query || "").trim().toLowerCase();
   const pin = $("pinnedArea");
   pin.innerHTML = "";
