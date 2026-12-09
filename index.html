@@ -300,6 +300,15 @@
   td.unfilled{color:var(--red); font-weight:800;}
   td.ncell{color:var(--muted);}
   .wknd{color:#8fb7ff;}
+  /* 自分の行ハイライト＋今日の列（勤務表の画面表示だけ。印刷・全画面には付けない） */
+  #rosterArea table.roster tr.me-row td{background:rgba(255,210,31,.16);}
+  #rosterArea table.roster tr.me-row td.name-col{background:#ffd21f; color:#141414;}
+  #rosterArea table.roster tr.me-row td.kibou{background:#ffd21f; color:#141414;}
+  .me-tag{display:block; font-size:9px; font-weight:700;}
+  #rosterArea table.roster thead th.today-col{background:#f76707; color:#fff; box-shadow:inset 2px 0 #f76707, inset -2px 0 #f76707, inset 0 2px #f76707;}
+  #rosterArea table.roster thead th.today-col span{color:#fff !important;}
+  #rosterArea table.roster td.today-col{box-shadow:inset 2px 0 #f76707, inset -2px 0 #f76707;}
+  #rosterArea table.roster tbody tr:last-child td.today-col{box-shadow:inset 2px 0 #f76707, inset -2px 0 #f76707, inset 0 -2px #f76707;}
 
   /* 集計 */
   table.sum{border-collapse:collapse; width:100%; font-size:13px;}
@@ -1363,13 +1372,14 @@ function renderRoster(){
   renderPrintArea();
 }
 function dayHeadCells(dates){
+  const todayStr = dateToStr(new Date());
   let th = "";
   dates.forEach((d) => {
     const p = parseDateStr(d);
     const unfilled = unfilledRoutes(d).length > 0;
     const wd = new Date(p.y, p.m - 1, p.d).getDay();
     const dayCls = (wd === 0 || HOLIDAYS.has(d)) ? "sunhol" : (wd === 6 ? "wknd" : "");
-    th += '<th data-date="' + d + '" class="day-head' + (unfilled ? " has-unfilled" : "") + '">'
+    th += '<th data-date="' + d + '" class="day-head' + (unfilled ? " has-unfilled" : "") + (d === todayStr ? " today-col" : "") + '">'
       + '<span class="' + dayCls + '">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span>"
       + "</th>";
   });
@@ -1379,8 +1389,11 @@ function renderPersonAxis(){
   const dates = periodDates(state.periodStart);
   const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
   let html = '<div class="tbl-wrap"><table class="roster"><thead><tr><th class="name-col">名前</th>' + dayHeadCells(dates) + "</tr></thead><tbody>";
+  const meId = state.user ? state.user.id : null;
+  const todayStr = dateToStr(new Date());
   ordered.forEach((e) => {
-    html += '<tr><td class="name-col pname" data-empname="' + e.id + '">' + esc(displayName(e)) + "</td>";
+    const isMe = e.id === meId;
+    html += '<tr' + (isMe ? ' class="me-row"' : '') + '><td class="name-col pname" data-empname="' + e.id + '">' + esc(displayName(e)) + (isMe ? '<span class="me-tag">（あなた）</span>' : '') + "</td>";
     dates.forEach((d) => {
       const off = offAt(e.id, d);
       const asg = assignmentOf(e.id, d);
@@ -1393,6 +1406,7 @@ function renderPersonAxis(){
         inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">8:00〜' + esc(et) + "</span>"
           + (asg.end_time_manual ? '<span class="mn">手動</span>' : "");
       } else { cls += " off"; inner = "○"; }
+      if (d === todayStr) cls += " today-col";
       html += '<td class="' + cls + '" data-emp="' + e.id + '" data-date="' + d + '">' + inner + "</td>";
     });
     html += "</tr>";
