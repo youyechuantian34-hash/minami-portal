@@ -2165,6 +2165,33 @@ function koukyuWorkCap(ps, empId, totalDays){
       .map((o) => o.date)).size;
   return Math.max(0, totalDays - target - offDays);
 }
+/* 公休数の設定より公休が多くなった正社員について、多い分の公休日を期間内に散らして年休に振り替える */
+async function convertExcessKoukyuToNenkyu(ps){
+  const target = state.planKoukyu ? state.planKoukyu[ps] : null;
+  if (target == null) return { people: 0, days: 0 };
+  const dates = periodDates(ps);
+  const regulars = state.employees.filter((e) => !e.is_support);
+  const rows = [];
+  regulars.forEach((e) => {
+    const busy = new Set();
+    state.allAssignments.forEach((a) => { if (a.employee_id === e.id && a.period_start === ps) busy.add(a.date); });
+    state.allOffs.forEach((o) => { if (o.employee_id === e.id && periodStartOf(o.date) === ps) busy.add(o.date); });
+    const freeDays = dates.filter((d) => !busy.has(d));
+    const excess = freeDays.length - target;
+    if (excess > 0){
+      // 多い分は期間内に散らして年休にする（先頭に固めない）
+      const n = freeDays.length;
+      for (let j = 0; j < excess; j++){
+        const idx = Math.floor((j + 0.5) * n / excess);
+        rows.push({ employee_id: e.id, date: freeDays[idx], kind: "nenkyu" });
+      }
+    }
+  });
+  if (!rows.length) return { people: 0, days: 0 };
+  const { error } = await sb.from("off_requests").insert(rows);
+  if (error) throw error;
+  return { people: new Set(rows.map((r) => r.employee_id)).size, days: rows.length };
+}
 async function runAutoCreate(){
   const ps = state.periodStart;
   const choice = await showChoiceDialog(
@@ -2237,6 +2264,15 @@ async function runAutoCreate(){
     let filled = 0;
     try { filled = await offerSupportFill(ps); }
     catch (e) { showErr("応援者の配置に失敗しました：" + (e.message || e)); }
+    let nenkyuMsg = "";
+    try {
+      const conv = await convertExcessKoukyuToNenkyu(ps);
+      if (conv.days > 0){
+        await loadRosterData();
+        renderRoster();
+        nenkyuMsg = "\n公休が設定より多かった " + conv.people + " 人の、公休 " + conv.days + " 日分を年休に振り替えました。";
+      }
+    } catch (e) { showErr("年休への振り替えに失敗しました：" + (e.message || e)); }
     let koukyuMsg = "";
     const kt = state.planKoukyu ? state.planKoukyu[ps] : null;
     if (kt != null){
@@ -2255,7 +2291,7 @@ async function runAutoCreate(){
       (filled > 0
         ? "自動作成が終わりました。応援者 " + filled + " 件を配置しました。未配置が残っていないか「チェック」で確認できます。"
         : "自動作成が終わりました。未配置が残っていないか「チェック」で確認できます。")
-      + koukyuMsg,
+      + koukyuMsg + nenkyuMsg,
       [{ key: "ok", label: "OK", cls: "primary" }]);
   } catch (err) {
     showErr("自動作成に失敗しました：" + (err.message || err));
