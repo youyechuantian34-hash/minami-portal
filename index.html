@@ -2156,6 +2156,15 @@ async function offerSupportFill(ps){
   renderRoster();
   return rows.length;
 }
+/* 公休数の設定がある期間：その人の出勤日数の上限（期間日数 − 公休設定 − 希望休・年休の日数）。未設定なら null */
+function koukyuWorkCap(ps, empId, totalDays){
+  const target = state.planKoukyu ? state.planKoukyu[ps] : null;
+  if (target == null) return null;
+  const offDays = new Set(
+    state.allOffs.filter((o) => o.employee_id === empId && periodStartOf(o.date) === ps)
+      .map((o) => o.date)).size;
+  return Math.max(0, totalDays - target - offDays);
+}
 async function runAutoCreate(){
   const ps = state.periodStart;
   const choice = await showChoiceDialog(
@@ -2177,6 +2186,8 @@ async function runAutoCreate(){
         .map((o) => o.employee_id + "|" + o.date));
     const counts = {};
     regulars.forEach((e) => { counts[e.id] = 0; });
+    const caps = {};
+    regulars.forEach((e) => { caps[e.id] = koukyuWorkCap(ps, e.id, dates.length); });
     const weekCounts = weekDayCounts(ps);
     const rows = [];
     dates.forEach((d) => {
@@ -2186,13 +2197,18 @@ async function runAutoCreate(){
       state.routes.forEach((r) => {
         const cands = regulars.filter((e) =>
           canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id)
-          && (weekCounts[e.id + "|" + wk] || 0) < 5);
+          && (weekCounts[e.id + "|" + wk] || 0) < 5
+          && (caps[e.id] == null || counts[e.id] < caps[e.id]));
         if (!cands.length) return; // 埋まらない路線は未配置のまま
         const liftTarget = LIFT_TARGET_ROUTES.indexOf(r.id) >= 0;
         cands.sort((a, b) => {
           if (liftTarget && !liftCovered){
             const la = isLiftHolder(a.id) ? 0 : 1, lb = isLiftHolder(b.id) ? 0 : 1;
             if (la !== lb) return la - lb;
+          }
+          // 公休数の設定がある期間は「設定まであと何日出勤が必要か」が多い人を優先し、全員の公休を設定に寄せる
+          if (caps[a.id] != null && caps[b.id] != null){
+            return ((caps[b.id] - counts[b.id]) - (caps[a.id] - counts[a.id])) || (a.id - b.id);
           }
           return (counts[a.id] - counts[b.id]) || (a.id - b.id);
         });
@@ -2221,10 +2237,25 @@ async function runAutoCreate(){
     let filled = 0;
     try { filled = await offerSupportFill(ps); }
     catch (e) { showErr("応援者の配置に失敗しました：" + (e.message || e)); }
+    let koukyuMsg = "";
+    const kt = state.planKoukyu ? state.planKoukyu[ps] : null;
+    if (kt != null){
+      let okN = 0, lessN = 0, moreN = 0;
+      regulars.forEach((e) => {
+        const st = periodStats(e.id, ps);
+        if (st.koukyu === kt) okN++;
+        else if (st.koukyu < kt) lessN++;
+        else moreN++;
+      });
+      koukyuMsg = "\n公休（設定 " + kt + " 日）：設定どおり " + okN + " 人"
+        + (lessN ? "／少ない " + lessN + " 人" : "")
+        + (moreN ? "／多い " + moreN + " 人" : "");
+    }
     await showChoiceDialog(
-      filled > 0
+      (filled > 0
         ? "自動作成が終わりました。応援者 " + filled + " 件を配置しました。未配置が残っていないか「チェック」で確認できます。"
-        : "自動作成が終わりました。未配置が残っていないか「チェック」で確認できます。",
+        : "自動作成が終わりました。未配置が残っていないか「チェック」で確認できます。")
+      + koukyuMsg,
       [{ key: "ok", label: "OK", cls: "primary" }]);
   } catch (err) {
     showErr("自動作成に失敗しました：" + (err.message || err));
@@ -2242,10 +2273,19 @@ function suggestFor(date, routeId, excludeEmpId){
     counts[e.id] = state.allAssignments.filter((a) => a.period_start === ps && a.employee_id === e.id).length;
   });
   const weekCounts = weekDayCounts(null);
+  const totalDays = periodDates(ps).length;
+  const caps = {};
+  regulars.forEach((e) => { caps[e.id] = koukyuWorkCap(ps, e.id, totalDays); });
   const cands = regulars.filter((e) =>
     e.id !== excludeEmpId && canDrive(e.id, routeId) && !offAt(e.id, date) && !assignmentOf(e.id, date)
-    && (weekCounts[e.id + "|" + mondayOf(date)] || 0) < 5);
-  cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
+    && (weekCounts[e.id + "|" + mondayOf(date)] || 0) < 5
+    && (caps[e.id] == null || counts[e.id] < caps[e.id]));
+  cands.sort((a, b) => {
+    if (caps[a.id] != null && caps[b.id] != null){
+      return ((caps[b.id] - counts[b.id]) - (caps[a.id] - counts[a.id])) || (a.id - b.id);
+    }
+    return (counts[a.id] - counts[b.id]) || (a.id - b.id);
+  });
   return cands[0] || null;
 }
 function openCheck(){
