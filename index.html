@@ -701,6 +701,10 @@
       <svg class="paw" style="width:24px;height:24px;right:26px;top:34px;transform:rotate(48deg);"><use href="#pawPrint"/></svg>
       <svg class="paw" style="width:19px;height:19px;right:56px;bottom:6px;transform:rotate(10deg);"><use href="#pawPrint"/></svg>
     </div>
+    <button id="announceBar" class="hidden" style="width:100%; text-align:left; border:2px solid var(--gold); border-radius:12px; padding:10px 14px; margin-bottom:10px; background:#3a320a; color:var(--text); cursor:pointer;">
+      <span style="display:flex; align-items:baseline; gap:8px;"><span style="font-weight:800; color:var(--gold); font-size:14px;">📢 新機能のお知らせ</span><span style="margin-left:auto; font-weight:700; color:var(--gold); font-size:12px; white-space:nowrap;">牟岐西を開く ›</span></span>
+      <span style="display:block; margin-top:4px; font-size:12.5px; line-height:1.5;">業務連絡の「牟岐西」に手羽島・牟岐駅集荷カレンダーを追加しました</span>
+    </button>
     <div id="pushBanner" class="hidden" style="border:2px solid var(--gold); border-radius:12px; padding:12px; margin-bottom:12px; background:var(--panel);">
       <p style="margin:0 0 8px; font-weight:700;">投稿の通知がまだオンになっていません</p>
       <p class="note" style="margin:0 0 10px;">オンにすると、チャットや業務連絡の新しい投稿がこのスマホに届きます。</p>
@@ -1100,7 +1104,8 @@ function show(id){
   syncHeaderH();
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); flushOutbox(false); updateMyTileSub(); }
+const ANNOUNCE_UNTIL = "2026-12-12"; // 新機能お知らせの表示期限（過ぎたら自動で消える）
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); flushOutbox(false); updateMyTileSub(); $("announceBar").classList.toggle("hidden", dateToStr(new Date()) > ANNOUNCE_UNTIL); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -4150,6 +4155,7 @@ function wireEvents(){
       else if (t === "qa"){ openQa(); }
     });
   });
+  $("announceBar").addEventListener("click", () => { openChat("notice"); switchRoom("gyomu-r4"); });
   $("btnMukiMsg").addEventListener("click", () => switchChatView("messages"));
   $("btnMukiTeba").addEventListener("click", () => switchChatView("tebajima"));
   $("btnMukiShuka").addEventListener("click", () => switchChatView("shuka"));
