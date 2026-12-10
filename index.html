@@ -2901,15 +2901,20 @@ function buildMsgEl(m){
       $("imgClose").addEventListener("click", closeModal);
     });
   });
-  if (chatState.kind === "notice" && isHandoverRoom(chatState.room)){
-    // 引き継ぎルーム：タップで「完了」操作（誰でも削除できる）
+  if (chatState.kind === "notice"){
+    // 業務連絡（全体・コース別）：タップで操作メニュー。コース別は「完了（削除）」も可（誰でも）。
+    // 「移動する」で全体⇔コース間を移せる（間違えたルームへの投稿の直し用）
     row.addEventListener("click", async (ev) => {
-      if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read")) return;
-      const opts = [{ key: "done", label: "完了（削除する）", cls: "danger" }];
+      if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read") || ev.target.closest(".rx-area")) return;
+      const ho = isHandoverRoom(chatState.room);
+      const opts = [];
+      if (ho) opts.push({ key: "done", label: "完了（削除する）", cls: "danger" });
+      opts.push({ key: "move", label: "移動する", cls: "primary" });
       if (!own) opts.push({ key: "mention", label: "メンションする", cls: "ghost" });
       opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
-      const sel = await showChoiceDialog("この引き継ぎへの操作", opts);
+      const sel = await showChoiceDialog(ho ? "この引き継ぎへの操作" : "この投稿への操作", opts);
       if (sel === "mention"){ addMentionByTap(m.author_id); return; }
+      if (sel === "move"){ await moveMessage(m); return; }
       if (sel !== "done") return;
       const conf = await showChoiceDialog("完了し削除しますか？", [
         { key: "ok", label: "削除する", cls: "danger" },
@@ -2932,6 +2937,26 @@ function buildMsgEl(m){
   }
   attachLongPress(row, m);
   return row;
+}
+async function moveMessage(m){
+  const dests = [{ room: "gyomu", label: "全体（業務連絡）" }];
+  state.routes.filter((r) => !isSpecialRoute(r))
+    .forEach((r) => dests.push({ room: "gyomu-r" + r.id, label: r.name + "の引き継ぎ" }));
+  const choices = dests.filter((d) => d.room !== chatState.room);
+  const opts = choices.map((d, i) => ({ key: "d" + i, label: d.label }));
+  opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
+  const sel = await showChoiceDialog("移動先を選んでください", opts);
+  if (!sel || sel === "cancel") return;
+  const dest = choices[Number(sel.slice(1))];
+  if (!dest) return;
+  try {
+    const { error } = await sb.from("chat_messages")
+      .update({ room: dest.room, is_broadcast: false }).eq("id", m.id);
+    if (error) throw error;
+    await loadRoom(chatState.room);
+  } catch (err) {
+    showErr("移動に失敗しました：" + (err.message || err));
+  }
 }
 function showReaders(mid){
   const set = (chatState.reads && chatState.reads[mid]) || new Set();
