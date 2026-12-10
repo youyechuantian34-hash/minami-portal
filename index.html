@@ -4107,6 +4107,7 @@ function renderMyRoster(){
   const today = dateToStr(new Date());
   const routeName = (id) => { const r = state.routes.find((x) => x.id === id); return r ? r.name : ""; };
   let work = 0, kibou = 0, nenkyu = 0;
+  const courseCounts = {};
   let html = "";
   for (let i = 0; i < offset; i++) html += '<div class="my-cell out"></div>';
   dates.forEach((ds, idx) => {
@@ -4119,13 +4120,18 @@ function renderMyRoster(){
     let inner;
     if (off && off.kind === "kibou"){ kibou++; inner = '<div class="mc kibou">◎ 希望休</div>'; }
     else if (off && off.kind === "nenkyu"){ nenkyu++; inner = '<div class="mc nenkyu">年休</div>'; }
-    else if (asg){ work++; inner = '<div class="mc">' + esc(routeName(asg.route_id)) + "</div>"; }
+    else if (asg){ work++; courseCounts[asg.route_id] = (courseCounts[asg.route_id] || 0) + 1; inner = '<div class="mc">' + esc(routeName(asg.route_id)) + "</div>"; }
     else inner = '<div class="mc koukyu">○ 公休</div>';
     html += '<div class="my-cell' + (ds === today ? " today" : "") + '"><div class="md ' + dcls + '">' + dlabel + "</div>" + inner + "</div>";
   });
   $("myGrid").innerHTML = html;
   const koukyu = dates.length - work - kibou - nenkyu;
-  $("mySum").textContent = sp.m + "/" + sp.d + "〜" + ep.m + "/" + ep.d + "　出勤 " + work + "日 ／ 公休 " + koukyu + "日 ／ 希望休 " + kibou + "日 ／ 年休 " + nenkyu + "日";
+  const courseLine = Object.keys(courseCounts)
+    .sort((a, b) => courseCounts[b] - courseCounts[a])
+    .map((id) => esc(routeName(Number(id))) + " " + courseCounts[id] + "回")
+    .join(" ／ ");
+  $("mySum").innerHTML = sp.m + "/" + sp.d + "〜" + ep.m + "/" + ep.d + "　出勤 " + work + "日 ／ 公休 " + koukyu + "日 ／ 希望休 " + kibou + "日 ／ 年休 " + nenkyu + "日"
+    + (courseLine ? '<div style="margin-top:6px; font-size:13px; color:var(--muted); font-weight:600;">' + courseLine + "</div>" : "");
 }
 
 /* ========= 初期化 ========= */
