@@ -2318,13 +2318,58 @@ async function convertExcessKoukyuToNenkyu(ps){
   if (error) throw error;
   return { people: new Set(rows.map((r) => r.employee_id)).size, days: rows.length };
 }
+/* 自動作成前の突合チェック: 写真登録分・カレンダー分の希望休/ 年休を一覧し、
+   重複・穴が確実な日・公休設定との不整合を警告する（間違い防止） */
+function buildOffCheckReport(ps){
+  const dates = periodDates(ps);
+  const fmt = (ds) => { const p = parseDateStr(ds); return p.m + "/" + p.d; };
+  const offs = state.allOffs.filter((o) => periodStartOf(o.date) === ps);
+  const regulars = state.employees.filter((e) => !e.is_support);
+  const lines = [];
+  const warnings = [];
+  regulars.forEach((e) => {
+    const mine = offs.filter((o) => o.employee_id === e.id);
+    const kibou = mine.filter((o) => o.kind === "kibou").map((o) => o.date).sort();
+    const nenkyu = mine.filter((o) => o.kind === "nenkyu").map((o) => o.date).sort();
+    lines.push(e.name + "：希望休 " + (kibou.length ? kibou.map(fmt).join("・") : "なし")
+      + "／年休 " + (nenkyu.length ? nenkyu.map(fmt).join("・") : "なし"));
+    const seen = {};
+    mine.forEach((o) => { seen[o.date] = (seen[o.date] || 0) + 1; });
+    Object.keys(seen).forEach((d) => {
+      if (seen[d] > 1) warnings.push(e.name + "：" + fmt(d) + " に希望休・年休が重複登録されています");
+    });
+    const target = state.planKoukyu ? state.planKoukyu[ps] : null;
+    const offDays = new Set(mine.map((o) => o.date)).size;
+    if (target != null && offDays > target)
+      warnings.push(e.name + "：希望休・年休が " + offDays + " 日で、公休数の設定（" + target + "日）より多いため公休が設定より少なくなります");
+  });
+  const routes = state.routes.filter((r) => !isSpecialRoute(r));
+  dates.forEach((d) => {
+    const avail = regulars.filter((e) => !offAt(e.id, d));
+    routes.forEach((r) => {
+      if (!avail.some((e) => canDrive(e.id, r.id)))
+        warnings.push(fmt(d) + "：" + r.name + " を担当できる正社員が全員休みです（応援が必要です）");
+    });
+    if (avail.length < routes.length)
+      warnings.push(fmt(d) + "：出勤できる正社員が " + avail.length + " 人で、コース数（" + routes.length + "）より少ないです（応援が必要です）");
+  });
+  const sp = parseDateStr(dates[0]), ep = parseDateStr(dates[dates.length - 1]);
+  let msg = "自動作成前の突合チェック（" + sp.m + "/" + sp.d + "〜" + ep.m + "/" + ep.d + "）\n"
+    + "写真登録分・カレンダー分を合わせた希望休・年休です。間違いがないか確認してください。\n\n"
+    + lines.join("\n");
+  msg += warnings.length
+    ? "\n\n⚠ 気になる点\n" + warnings.map((w) => "・" + w).join("\n")
+    : "\n\n⚠ 気になる点はありません。";
+  msg += "\n\n現在の勤務表を「版」として保存してから作り直します。";
+  return msg;
+}
 async function runAutoCreate(){
   const ps = state.periodStart;
   const choice = await showChoiceDialog(
-    "現在の勤務表を「版」として保存してから、この期間の勤務表を作り直します。よろしいですか？",
+    buildOffCheckReport(ps),
     [
-      { key: "ok", label: "保存して自動作成", cls: "primary" },
-      { key: "cancel", label: "キャンセル", cls: "ghost" },
+      { key: "ok", label: "この内容で自動作成", cls: "primary" },
+      { key: "cancel", label: "キャンセルして直す", cls: "ghost" },
     ]);
   if (choice !== "ok") return;
   const btn = $("btnAuto");
