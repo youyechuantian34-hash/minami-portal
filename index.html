@@ -1250,6 +1250,9 @@ function renderLogin(){
       state.user = e;
       try { localStorage.setItem("minamiPortalUser", String(e.id)); } catch (err) {}
       goHome();
+      // 新しく使う人は選ばせず自動で通知オン（スマホの許可ダイアログだけ出る）。
+      // 自分でオフにした人（prism_push_off）と許可を拒否済みの人は対象外
+      if (("PushManager" in window) && Notification.permission !== "denied" && !pushOffByUser()) enablePush(true);
     });
     g.appendChild(btn);
   });
@@ -4702,6 +4705,8 @@ function urlB64ToUint8Array(base64String){
   for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
   return arr;
 }
+function pushOffByUser(){ try { return localStorage.getItem("prism_push_off") === "1"; } catch (e) { return false; } }
+let autoPushTried = false;
 async function refreshPushUI(){
   const btn = $("btnPush"), banner = $("pushBanner");
   if (!btn) return;
@@ -4727,21 +4732,27 @@ async function refreshPushUI(){
       btn.textContent = "通知オン";
       btn.classList.remove("on");
       if (banner) banner.classList.remove("hidden");
+      // 許可済みなのに登録が切れている場合は、聞かずに自動で再登録する
+      if (Notification.permission === "granted" && state.user && !pushOffByUser() && !autoPushTried){
+        autoPushTried = true;
+        enablePush(true);
+      }
     }
   } catch (e) { /* 状態表示だけなので失敗しても無視 */ }
 }
-async function enablePush(){
+async function enablePush(auto){
   const btn = $("btnPush");
   try {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)){
-      showErr("この開き方では通知を使えません。iPhoneの方は、ホーム画面に追加したアイコンから開いてください。");
+      if (!auto) showErr("この開き方では通知を使えません。iPhoneの方は、ホーム画面に追加したアイコンから開いてください。");
       return;
     }
     btn.disabled = true; btn.textContent = "設定中…";
     const perm = await Notification.requestPermission();
     if (perm !== "granted"){
-      showErr("通知が許可されませんでした。スマホの設定で通知を許可してから、もう一度押してください。");
+      if (!auto) showErr("通知が許可されませんでした。スマホの設定で通知を許可してから、もう一度押してください。");
       btn.disabled = false; btn.textContent = "通知オン";
+      refreshPushUI();
       return;
     }
     const reg = await navigator.serviceWorker.register("/sw.js");
@@ -4759,15 +4770,17 @@ async function enablePush(){
       p256dh: j.keys.p256dh, auth: j.keys.auth,
     }, { onConflict: "endpoint" });
     if (error) throw error;
+    try { localStorage.removeItem("prism_push_off"); } catch (e) {}
     btn.textContent = "通知オフ";
     refreshPushUI();
   } catch (e) {
     btn.disabled = false; btn.textContent = "通知オン";
-    showErr("設定に失敗しました：（" + (e.message || e) + "）ホーム画面のアイコンから開いて試してください。");
+    if (!auto) showErr("設定に失敗しました：（" + (e.message || e) + "）ホーム画面のアイコンから開いて試してください。");
   }
 }
 async function disablePush(){
   const btn = $("btnPush");
+  try { localStorage.setItem("prism_push_off", "1"); } catch (e) {}
   try {
     btn.disabled = true; btn.textContent = "設定中…";
     const reg = await navigator.serviceWorker.getRegistration();
