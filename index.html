@@ -2718,6 +2718,11 @@ const CHAT_ROOMS = [
   { id: "shift", label: "メッセージ" },
 ];
 function isHandoverRoom(room){ return typeof room === "string" && room.indexOf("gyomu-r") === 0; }
+function hasDateExpression(body){
+  return /(明々後日|明後日|明日|あした|今日|本日)/.test(body)
+    || /[0-9０-９]{1,2}[\/／][0-9０-９]{1,2}/.test(body)
+    || /[0-9０-９]{1,2}月[0-9０-９]{1,2}日/.test(body);
+}
 function handoverRouteOf(room){
   if (!isHandoverRoom(room)) return null;
   return routeById(Number(room.slice(7))) || null;
@@ -3410,7 +3415,7 @@ async function flushOutbox(manual){
   }
 }
 async function sendMessage(){
-  const body = $("chatInput").value.trim();
+  let body = $("chatInput").value.trim();
   const imgs = chatState.pendingImages.slice();
   const reason = checkPostFilter(body);
   if (reason){ $("filterMsg").textContent = reason; return; }
@@ -3419,6 +3424,17 @@ async function sendMessage(){
     return;
   }
   $("filterMsg").textContent = "";
+  if (body && isHandoverRoom(chatState.room) && !hasDateExpression(body)){
+    const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
+    const tmrStr = (tmr.getMonth() + 1) + "/" + tmr.getDate();
+    const sel = await showChoiceDialog("日付が入っていません。明日のことですか？\n（日付がないと朝7:30の通知は送られません）", [
+      { key: "tomorrow", label: "明日" + tmrStr + "のこととして送る", cls: "primary" },
+      { key: "asis", label: "このまま送る", cls: "ghost" },
+      { key: "back", label: "戻って直す", cls: "ghost" },
+    ]);
+    if (sel !== "tomorrow" && sel !== "asis") return;
+    if (sel === "tomorrow") body = body + "（明日" + tmrStr + "）";
+  }
   const btn = $("btnSend");
   btn.disabled = true; btn.textContent = "送信中…";
   const bc = !isHandoverRoom(chatState.room) && $("chkBroadcast").checked;
