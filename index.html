@@ -1104,7 +1104,7 @@ function show(id){
   syncHeaderH();
   window.scrollTo(0, 0);
 }
-const ANNOUNCE_UNTIL = "2026-12-12"; // 新機能お知らせの表示期限（過ぎたら自動で消える）
+const ANNOUNCE_UNTIL = "2026-12-11"; // 新機能お知らせの表示期限（過ぎたら自動で消える）
 function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); flushOutbox(false); updateMyTileSub(); $("announceBar").classList.toggle("hidden", dateToStr(new Date()) > ANNOUNCE_UNTIL); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
@@ -3128,7 +3128,7 @@ function parseReaction(m){
   if (!mm) return null;
   return { target: Number(mm[1]), emoji: mm[2] };
 }
-function reactionsAllowed(room){ return room === "shift" || room === "gyomu"; }
+function reactionsAllowed(room){ return room === "shift" || room === "gyomu" || room.indexOf("gyomu-r") === 0; }
 function buildReactionMaps(all){
   const map = {}, mine = {};
   (all || []).forEach((m) => {
@@ -3162,7 +3162,8 @@ async function toggleReaction(targetId, emoji){
   await loadRoom(chatState.room);
 }
 async function openReactionPicker(targetId){
-  const opts = REACTION_EMOJIS.map((e, i) => ({ key: "e" + i, label: e }));
+  const RX_LABELS = { "👍": "👍 グッド", "👌": "👌 了解", "❤️": "❤️ ありがとう", "😆": "😆 笑", "🙏": "🙏 お願い" };
+  const opts = REACTION_EMOJIS.map((e, i) => ({ key: "e" + i, label: RX_LABELS[e] || e }));
   opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
   const sel = await showChoiceDialog("リアクションを選んでください", opts);
   if (!sel || sel === "cancel") return;
