@@ -305,9 +305,13 @@
   table.fs td .tm{ font-size:0.7em; font-weight:600; color:#222; letter-spacing:-0.03em; }
   table.fs td.off{ background:#d9d9d9; font-size:1.4em; color:#333; }
   table.fs td.kb{ font-weight:800; font-size:1.3em; }
-  /* チャットでは戻るボタンと希望休ミニバナーを横並びにして一緒に固定する */
-  #scrChat .chat-topbar{
+  /* チャットでは戻るボタン・希望休ミニバナー・コースタブをまとめて固定し、
+     スクロールしてもコース名に重ならないようにする（背景色で下の内容を隠す） */
+  #scrChat .chat-sticky{
     position:sticky; top:var(--hh,57px); z-index:45;
+    background:var(--bg); padding:6px 0 2px; margin-bottom:8px;
+  }
+  #scrChat .chat-topbar{
     display:flex; align-items:stretch; gap:8px; margin-bottom:8px;
   }
   #scrChat .chat-topbar .back-btn{position:static; margin-bottom:0; display:flex; align-items:center;}
@@ -768,22 +772,24 @@
 
   <!-- チャット・業務連絡 -->
   <section id="scrChat" class="hidden">
-    <div class="chat-topbar">
-      <button class="back-btn" data-back>← ホームへ戻る</button>
-      <div id="shiftNotice" class="shift-notice hidden">1月16日からの希望休を受け付けています<span class="sn-sub">1月16日〜2月15日の勤務表分です。受付期限は年末（12月31日）まで。希望休カレンダーから入力してください</span></div>
-    </div>
     <div class="controls">
       <h2 id="chatTitle" style="margin:0; font-size:19px;">チャット</h2>
       <button class="cbtn" id="btnChatReload" style="margin-left:auto;">更新</button>
     </div>
-    <div class="controls" id="roomTabs"></div>
-    <div class="controls hidden" id="mukiTabs">
-      <button class="cbtn" id="btnMukiMsg">引き継ぎ</button>
-      <button class="cbtn" id="btnMukiTeba">手羽島カレンダー</button>
-      <button class="cbtn" id="btnMukiShuka">牟岐駅集荷カレンダー</button>
-    </div>
-    <div class="controls hidden" id="shiftViewTabs">
-      <button class="cbtn" id="btnViewCalTop">希望休カレンダー</button>
+    <div class="chat-sticky">
+      <div class="chat-topbar">
+        <button class="back-btn" data-back>← ホームへ戻る</button>
+        <div id="shiftNotice" class="shift-notice hidden">1月16日からの希望休を受け付けています<span class="sn-sub">1月16日〜2月15日の勤務表分です。受付期限は年末（12月31日）まで。希望休カレンダーから入力してください</span></div>
+      </div>
+      <div class="controls" id="roomTabs"></div>
+      <div class="controls hidden" id="mukiTabs">
+        <button class="cbtn" id="btnMukiMsg">引き継ぎ</button>
+        <button class="cbtn" id="btnMukiTeba">手羽島カレンダー</button>
+        <button class="cbtn" id="btnMukiShuka">牟岐駅集荷カレンダー</button>
+      </div>
+      <div class="controls hidden" id="shiftViewTabs">
+        <button class="cbtn" id="btnViewCalTop">希望休カレンダー</button>
+      </div>
     </div>
     <div id="chatMsgView">
       <div id="hoTitle" class="ho-title hidden"></div>
