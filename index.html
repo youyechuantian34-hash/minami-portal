@@ -3033,7 +3033,7 @@ function buildMsgEl(m){
     rxArea.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     rxArea.addEventListener("click", (ev) => ev.stopPropagation());
     rxArea.querySelectorAll("[data-rx]").forEach((b) => {
-      b.addEventListener("click", () => toggleReaction(m.id, b.dataset.rx));
+      b.addEventListener("click", () => openReactionDetail(m.id, b.dataset.rx));
     });
     const addB = rxArea.querySelector("[data-rxadd]");
     if (addB) addB.addEventListener("click", () => openReactionPicker(m.id));
@@ -3174,8 +3174,19 @@ async function toggleReaction(targetId, emoji){
   } catch (e) { /* 失敗しても再読み込みで表示を実態に戻す */ }
   await loadRoom(chatState.room);
 }
+const RX_LABELS = { "👍": "👍 グッド", "👌": "👌 了解", "❤️": "❤️ ありがとう", "😆": "😆 笑", "🙏": "🙏 お願い" };
+async function openReactionDetail(targetId, emoji){
+  const set = (chatState.reactionMap && chatState.reactionMap[targetId] && chatState.reactionMap[targetId][emoji]) || new Set();
+  const names = Array.from(set).map((id) => { const e = empById(id); return e ? displayName(e) : "不明"; });
+  const mine = state.user && set.has(state.user.id);
+  const opts = [];
+  if (mine) opts.push({ key: "remove", label: "自分のリアクションを取り消す", cls: "danger" });
+  else opts.push({ key: "add", label: (RX_LABELS[emoji] || emoji) + " を付ける", cls: "primary" });
+  opts.push({ key: "close", label: "閉じる", cls: "ghost" });
+  const sel = await showChoiceDialog((RX_LABELS[emoji] || emoji) + "（" + names.length + "人）\n" + (names.join("、") || "まだいません"), opts);
+  if (sel === "remove" || sel === "add") toggleReaction(targetId, emoji);
+}
 async function openReactionPicker(targetId){
-  const RX_LABELS = { "👍": "👍 グッド", "👌": "👌 了解", "❤️": "❤️ ありがとう", "😆": "😆 笑", "🙏": "🙏 お願い" };
   const opts = REACTION_EMOJIS.map((e, i) => ({ key: "e" + i, label: RX_LABELS[e] || e }));
   opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
   const sel = await showChoiceDialog("リアクションを選んでください", opts);
