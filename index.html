@@ -709,8 +709,8 @@
       <svg class="paw" style="width:19px;height:19px;right:56px;bottom:6px;transform:rotate(10deg);"><use href="#pawPrint"/></svg>
     </div>
     <button id="announceBar" class="hidden" style="width:100%; text-align:left; border:2px solid var(--gold); border-radius:12px; padding:10px 14px; margin-bottom:10px; background:#3a320a; color:var(--text); cursor:pointer;">
-      <span style="display:flex; align-items:baseline; gap:8px;"><span style="font-weight:800; color:var(--gold); font-size:14px;">📢 新機能のお知らせ</span><span style="margin-left:auto; font-weight:700; color:var(--gold); font-size:12px; white-space:nowrap;">牟岐西を開く ›</span></span>
-      <span style="display:block; margin-top:4px; font-size:12.5px; line-height:1.5;">業務連絡の「牟岐西」に手羽島・牟岐駅集荷カレンダーを追加しました</span>
+      <span style="display:flex; align-items:baseline; gap:8px;"><span style="font-weight:800; color:var(--gold); font-size:14px;">📢 希望休の締切が近づいています</span><span style="margin-left:auto; font-weight:700; color:var(--gold); font-size:12px; white-space:nowrap;">希望休カレンダー ›</span></span>
+      <span id="announceText" style="display:block; margin-top:4px; font-size:12.5px; line-height:1.5;"></span>
     </button>
     <div id="pushBanner" class="hidden" style="border:2px solid var(--gold); border-radius:12px; padding:12px; margin-bottom:12px; background:var(--panel);">
       <p style="margin:0 0 8px; font-weight:700;">投稿の通知がまだオンになっていません</p>
@@ -1114,8 +1114,7 @@ function show(id){
   syncHeaderH();
   window.scrollTo(0, 0);
 }
-const ANNOUNCE_UNTIL = "2026-12-11"; // 新機能お知らせの表示期限（過ぎたら自動で消える）
-function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); flushOutbox(false); updateMyTileSub(); $("announceBar").classList.toggle("hidden", dateToStr(new Date()) > ANNOUNCE_UNTIL); }
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); flushOutbox(false); updateMyTileSub(); updateAnnounceBar(); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -2928,6 +2927,21 @@ function updateKibouCountdown(){
   else tail = "（締切は終了しました）";
   sub.textContent = sub.dataset.base + tail;
 }
+/* 希望休締切の1週間前からホームにアナウンスを出す（締切日は KIBOU_DEADLINE） */
+function updateAnnounceBar(){
+  const bar = $("announceBar");
+  if (!bar) return;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dl = parseDateStr(KIBOU_DEADLINE);
+  const dd = new Date(dl.y, dl.m - 1, dl.d);
+  const diff = Math.round((dd - today) / 86400000);
+  if (diff < 0 || diff > 7){ bar.classList.add("hidden"); return; }
+  $("announceText").textContent = "希望休の締切は" + dl.m + "月" + dl.d + "日です（"
+    + (diff === 0 ? "今日が締切です" : "あと" + diff + "日")
+    + "）。まだの方は希望休カレンダーから入力してください";
+  bar.classList.remove("hidden");
+}
 function renderRoomTabs(){
   const wrap = $("roomTabs");
   wrap.innerHTML = "";
@@ -4250,7 +4264,7 @@ function wireEvents(){
       else if (t === "qa"){ openQa(); }
     });
   });
-  $("announceBar").addEventListener("click", () => { openChat("notice"); switchRoom("gyomu-r4"); });
+  $("announceBar").addEventListener("click", () => { openChat("chat"); switchChatView("calendar"); });
   $("btnMukiMsg").addEventListener("click", () => switchChatView("messages"));
   $("btnMukiTeba").addEventListener("click", () => switchChatView("tebajima"));
   $("btnMukiShuka").addEventListener("click", () => switchChatView("shuka"));
