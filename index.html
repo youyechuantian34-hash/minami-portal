@@ -452,6 +452,9 @@
   .rx-chip{border:1px solid var(--line); background:var(--panel2); color:inherit; border-radius:999px; padding:1px 8px; font-size:12px; line-height:1.5; cursor:pointer;}
   .rx-chip.mine{background:#ffd21f; border-color:#ffd21f; color:#141414; font-weight:700;}
   .rx-add{color:var(--muted); padding:1px 7px;}
+  .date-cand{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:2px 0 6px;}
+  .date-cand .dc-label{font-size:12.5px; color:#ffedb5;}
+  .dc-chip{border:1px solid #ffd21f; background:#ffd21f; color:#141414; font-weight:700; border-radius:999px; padding:3px 12px; font-size:14px; cursor:pointer;}
   .pname{cursor:pointer;}
   .msg-imgs img{width:104px; height:104px; object-fit:cover; border-radius:8px; margin:6px 6px 0 0; cursor:pointer;}
   .pinned{border:2px solid var(--red); border-radius:12px; padding:10px; margin-bottom:12px; background:#2a1518;}
@@ -804,6 +807,7 @@
           <label class="bc-toggle"><input type="checkbox" id="chkBroadcast"> 全員に発信</label>
         </div>
         <div id="dateHint" class="hidden" style="font-size:12.5px; color:#ffedb5; margin:2px 0 4px;"></div>
+        <div id="dateCand" class="date-cand hidden"></div>
         <textarea id="chatInput" rows="2" placeholder="メッセージを入力"></textarea>
         <button class="primary" id="btnSend" style="margin-top:8px;">送信</button>
         <input type="file" id="filePhoto" accept="image/*" multiple class="hidden">
@@ -2918,6 +2922,7 @@ function openChat(kind){
   resetChatSearch();
   renderImgPreview();
   $("chatInput").value = "";
+  $("dateCand").classList.add("hidden");
   $("filterMsg").textContent = "";
   $("chkBroadcast").checked = false;
   $("chatTitle").textContent = kind === "chat" ? "チャット" : "業務連絡";
@@ -3425,6 +3430,7 @@ async function sendMessage(){
     });
     if (error) throw error;
     $("chatInput").value = "";
+    $("dateCand").classList.add("hidden");
     chatState.pendingImages = [];
     renderImgPreview();
     $("chkBroadcast").checked = false;
@@ -3438,6 +3444,7 @@ async function sendMessage(){
       });
       if (ok){
         $("chatInput").value = "";
+        $("dateCand").classList.add("hidden");
         chatState.pendingImages = [];
         renderImgPreview();
         $("chkBroadcast").checked = false;
@@ -4249,7 +4256,7 @@ function wireEvents(){
   });
   /* 業務連絡の入力補助：明日・明後日・今日・本日・あした の直後に日付（M/D）を自動で添える。
      変換中はヒントを表示し、変換が確定した時点で挿入する */
-  const DATE_WORDS = [["明後日", 2], ["明日", 1], ["あした", 1], ["今日", 0], ["本日", 0]];
+  const DATE_WORDS = [["明々後日", 3], ["明後日", 2], ["明日", 1], ["あした", 1], ["今日", 0], ["本日", 0]];
   function dateStrForOffset(off){
     const d = new Date();
     d.setDate(d.getDate() + off);
@@ -4281,9 +4288,73 @@ function wireEvents(){
     } else hint.classList.add("hidden");
   }
   function updateDateHint(ta){
-    if (chatState.kind !== "notice"){ showDateHint(null); return; }
+    if (chatState.kind !== "notice"){ showDateHint(null); updateDateCand(ta); return; }
     const hit = dateWordAt(ta);
     showDateHint(hit ? hit.word : null, hit ? hit.ins : "");
+    updateDateCand(ta);
+  }
+  /* 曖昧な日付表現（月曜・来週・週末・月末など）は候補を出してタップで日付（M/D）を入れる。
+     日付が入れば朝7:30の通知もその日付どおりに届く。候補を選ばず送ることもできる */
+  const DOW_CHARS = "日月火水木金土";
+  function fmtMD(d){ return (d.getMonth() + 1) + "/" + d.getDate(); }
+  function candLabel(d){ return fmtMD(d) + "（" + DOW_CHARS[d.getDay()] + "）"; }
+  function addDaysTo(d, n){ const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function mondayOfWeek(d){ const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+  function ambiguousDateHit(text){
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const hits = [];
+    const push = (idx, len, dates) => {
+      const after = text.slice(idx + len);
+      if (/^[0-9０-９]/.test(after) || /^[（(][0-9０-９]/.test(after)) return;
+      hits.push({ idx: idx, len: len, dates: dates });
+    };
+    let m;
+    const reDow = /([月火水木金土日])曜(日)?/g;
+    while ((m = reDow.exec(text))){
+      const diff = (DOW_CHARS.indexOf(m[1]) - today.getDay() + 7) % 7;
+      const first = addDaysTo(today, diff);
+      push(m.index, m[0].length, [first, addDaysTo(first, 7)]);
+    }
+    const reWeek = /(再来週|来週)/g;
+    while ((m = reWeek.exec(text))){
+      const mon = addDaysTo(mondayOfWeek(today), m[1] === "再来週" ? 14 : 7);
+      push(m.index, m[0].length, [0, 1, 2, 3, 4].map((i) => addDaysTo(mon, i)));
+    }
+    const reEnd = /(今週末|週末)/g;
+    while ((m = reEnd.exec(text))){
+      let sat = addDaysTo(mondayOfWeek(today), 5);
+      if (sat < today) sat = addDaysTo(sat, 7);
+      push(m.index, m[0].length, [sat, addDaysTo(sat, 1)]);
+    }
+    const reMonthEnd = /月末/g;
+    while ((m = reMonthEnd.exec(text))){
+      push(m.index, m[0].length, [
+        new Date(today.getFullYear(), today.getMonth() + 1, 0),
+        new Date(today.getFullYear(), today.getMonth() + 2, 0),
+      ]);
+    }
+    if (!hits.length) return null;
+    hits.sort((a, b) => (b.idx + b.len) - (a.idx + a.len));
+    return hits[0];
+  }
+  function updateDateCand(ta){
+    const bar = $("dateCand");
+    if (!bar) return;
+    const hit = chatState.kind === "notice" ? ambiguousDateHit(ta.value) : null;
+    if (!hit){ bar.classList.add("hidden"); bar.innerHTML = ""; return; }
+    bar.innerHTML = '<span class="dc-label">日付の候補：</span>' + hit.dates.map((d, i) =>
+      '<button type="button" class="dc-chip" data-dc="' + i + '">' + candLabel(d) + "</button>").join("");
+    bar.classList.remove("hidden");
+    bar.querySelectorAll("[data-dc]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const ins = fmtMD(hit.dates[Number(b.dataset.dc)]);
+        const at = hit.idx + hit.len;
+        ta.value = ta.value.slice(0, at) + ins + ta.value.slice(at);
+        ta.focus();
+        ta.selectionStart = ta.selectionEnd = at + ins.length;
+        updateDateHint(ta);
+      });
+    });
   }
   $("chatInput").addEventListener("compositionupdate", (ev) => {
     if (chatState.kind !== "notice") return;
