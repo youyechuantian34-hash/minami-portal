@@ -3111,13 +3111,13 @@ function buildMsgEl(m){
     });
   });
   if (chatState.kind === "notice"){
-    // 業務連絡（全体・コース別）：タップで操作メニュー。コース別は「完了（削除）」も可（誰でも）。
+    // 業務連絡（全体・コース別）：タップで操作メニュー。「完了（削除）」は全体・コース別とも誰でも可。
     // 「移動する」で全体⇔コース間を移せる（間違えたルームへの投稿の直し用）
     row.addEventListener("click", async (ev) => {
       if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read") || ev.target.closest(".rx-area")) return;
       const ho = isHandoverRoom(chatState.room);
       const opts = [];
-      if (ho) opts.push({ key: "done", label: "完了（削除する）", cls: "danger" });
+      opts.push({ key: "done", label: "完了（削除する）", cls: "danger" });
       opts.push({ key: "move", label: "移動する", cls: "primary" });
       if (!own) opts.push({ key: "mention", label: "メンションする", cls: "ghost" });
       opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
