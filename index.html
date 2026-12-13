@@ -1493,7 +1493,7 @@ const QUAL_DEFS = [
   { key: "seibi", label: "整備管理者" },
   { key: "seibi_holder", label: "整備管理保持者" },
 ];
-const LIFT_TARGET_ROUTES = [2, 3, 4, 5, 6]; // 相生・日和佐・牟岐西・牟岐東・由岐
+const LIFT_TARGET_ROUTES = [2, 3, 4, 5, 6, 8, 9]; // 相生・日和佐・牟岐西・牟岐東・由岐・フリー・フリー2（フリーをリフト保持者が担当していれば問題ない）
 function hasQual(empId, key){ const s = state.qualMap && state.qualMap[empId]; return !!s && s.has(key); }
 function isLiftHolder(empId){ return hasQual(empId, "lift"); }
 function inUnkanPool(empId){ return hasQual(empId, "unkan") || hasQual(empId, "unkan_holder"); }
@@ -2564,7 +2564,7 @@ function openCheck(){
       return a && isLiftHolder(a.employee_id);
     });
     if (!liftOk){
-      issues.push({ date: d, routeId: null, label: dayLabel + " リフト", text: "対象コース（相生・日和佐・牟岐西・牟岐東・由岐）にリフト保持者が配置されていません", sug: null, sugName: null, note: "リフト保持者（中田・吉岡・舛田・大野）を対象コースのどれかに入れてください" });
+      issues.push({ date: d, routeId: null, label: dayLabel + " リフト", text: "対象コース（相生・日和佐・牟岐西・牟岐東・由岐・フリー）にリフト保持者が配置されていません", sug: null, sugName: null, note: "リフト保持者（中田・吉岡・舛田・大野）を対象コースかフリーに入れてください" });
     }
     if (![...onDuty].some((id) => inUnkanPool(id))){
       issues.push({ date: d, routeId: null, label: dayLabel + " 運行管理", text: "運行管理者が不在です", sug: null, sugName: null, note: "内勤者や上長を当てる日です" });
