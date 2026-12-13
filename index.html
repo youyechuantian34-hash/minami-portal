@@ -244,6 +244,7 @@
   .my-cell .mc{margin-top:7px; font-size:14.5px; font-weight:800; line-height:1.25; word-break:keep-all;}
   .my-cell .mc.kibou{color:var(--gold); font-size:12.5px;}
   .my-cell .mc.nenkyu{color:#ffb3b3;}
+  td.blankcell{background:repeating-linear-gradient(45deg,transparent,transparent 5px,rgba(128,128,128,.18) 5px,rgba(128,128,128,.18) 6px);}
   .my-cell .mc.koukyu{color:var(--muted); font-weight:600; font-size:12.5px;}
   .my-sum{margin-top:12px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 10px; text-align:center; font-weight:700; font-size:14px;}
   html.big .my-cell .mc{font-size:17px;}
@@ -1539,6 +1540,7 @@ function renderPersonAxis(){
       let cls = "cell", inner = "";
       if (off && off.kind === "kibou"){ cls += (d > KIBOU_FIXED_UNTIL ? " kibou" : " kiboufix"); inner = "◎"; }
       else if (off && off.kind === "nenkyu"){ cls += " nenkyu"; inner = "年休"; }
+      else if (off && off.kind === "blank"){ cls += " blankcell"; inner = ""; }
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
@@ -1608,7 +1610,8 @@ function openPersonCourseCounts(empId){
   const kibou = offs.filter((o) => o.kind === "kibou").length;
   const nenkyu = offs.filter((o) => o.kind === "nenkyu").length;
   const work = asgs.length;
-  const koukyu = dates.length - work - kibou - nenkyu;
+  const blank = offs.filter((o) => o.kind === "blank").length;
+  const koukyu = dates.length - work - kibou - nenkyu - blank;
   const p0 = parseDateStr(ps);
   const msg = displayName(e) + "（" + p0.m + "/" + p0.d + "〜の期間）\n"
     + (lines.length ? lines.join("\n") : "コース担当なし")
@@ -1737,6 +1740,7 @@ function renderFsView(){
       const asg = assignmentOf(e.id, d);
       if (off && off.kind === "kibou") html += '<td class="kb">◎</td>';
       else if (off && off.kind === "nenkyu") html += "<td>年休</td>";
+      else if (off && off.kind === "blank") html += "<td></td>";
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
@@ -1782,6 +1786,7 @@ function renderPrintArea(){
       let cls = "cell", inner = "";
       if (off && off.kind === "kibou"){ cls += (d > KIBOU_FIXED_UNTIL ? " kibou" : " kiboufix"); inner = "◎"; }
       else if (off && off.kind === "nenkyu"){ cls += " nenkyu"; inner = "年休"; }
+      else if (off && off.kind === "blank"){ cls += " blankcell"; inner = ""; }
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
@@ -1858,6 +1863,7 @@ function currentStateText(empId, date){
   const off = offAt(empId, date);
   if (off && off.kind === "kibou") return "希望休（◎）";
   if (off && off.kind === "nenkyu") return "年休";
+  if (off && off.kind === "blank") return "空白（無し）";
   const asg = assignmentOf(empId, date);
   if (asg){
     const r = routeById(asg.route_id);
@@ -1884,6 +1890,7 @@ function openCellEditor(empId, date){
   opts += '<button class="opt" data-off="koukyu">公休</button>';
   opts += '<button class="opt" data-off="kibou">希望休</button>';
   opts += '<button class="opt" data-off="nenkyu">年休</button>';
+  opts += '<button class="opt" data-off="blank">無し（空白）</button>';
   openModal(
     "<h3>" + esc(displayName(e)) + "　" + p.m + "/" + p.d + "（" + weekdayJa(date) + "）</h3>"
     + '<p class="note">現在：' + esc(currentStateText(empId, date)) + "</p>"
@@ -1953,7 +1960,7 @@ async function saveCellEdit(){
     if (editing.selType === "koukyu"){
       await deleteAssignmentRow(assignmentOf(empId, date));
       await deleteOffRow(offAt(empId, date));
-    } else if (editing.selType === "kibou" || editing.selType === "nenkyu"){
+    } else if (editing.selType === "kibou" || editing.selType === "nenkyu" || editing.selType === "blank"){
       await deleteAssignmentRow(assignmentOf(empId, date));
       await upsertOff(empId, date, editing.selType);
     } else if (editing.selType === "route"){
@@ -2033,10 +2040,10 @@ function openDayEditor(date){
   const offs = state.allOffs.filter((o) => o.date === date);
   let offHtml = "";
   if (offs.length){
-    offHtml = '<h4 style="margin:14px 0 4px;">この日の希望休・年休</h4>';
+    offHtml = '<h4 style="margin:14px 0 4px;">この日の希望休・年休・空白</h4>';
     offs.forEach((o) => {
       const e = empById(o.employee_id);
-      offHtml += '<div class="off-row"><span>' + esc(e ? displayName(e) : "?") + "：" + (o.kind === "kibou" ? "希望休" : "年休")
+      offHtml += '<div class="off-row"><span>' + esc(e ? displayName(e) : "?") + "：" + (o.kind === "kibou" ? "希望休" : (o.kind === "blank" ? "空白（無し）" : "年休"))
         + '</span><button class="mini" data-deloff="' + o.id + '">解除</button></div>';
     });
   }
@@ -2358,8 +2365,10 @@ function buildOffCheckReport(ps){
     const mine = offs.filter((o) => o.employee_id === e.id);
     const kibou = mine.filter((o) => o.kind === "kibou").map((o) => o.date).sort();
     const nenkyu = mine.filter((o) => o.kind === "nenkyu").map((o) => o.date).sort();
+    const blank = mine.filter((o) => o.kind === "blank").map((o) => o.date).sort();
     lines.push(e.name + "：希望休 " + (kibou.length ? kibou.map(fmt).join("・") : "なし")
-      + "／年休 " + (nenkyu.length ? nenkyu.map(fmt).join("・") : "なし"));
+      + "／年休 " + (nenkyu.length ? nenkyu.map(fmt).join("・") : "なし")
+      + (blank.length ? "／空白 " + blank.map(fmt).join("・") : ""));
     const seen = {};
     mine.forEach((o) => { seen[o.date] = (seen[o.date] || 0) + 1; });
     Object.keys(seen).forEach((d) => {
@@ -2543,7 +2552,7 @@ function openCheck(){
           issues.push({ date: d, routeId: r.id, label: label, text: e.name + " さんは担当できない路線です", sug: s ? s.id : null, sugName: s ? s.name : null });
         } else if (e && off){
           const s = suggestFor(d, r.id, e.id);
-          issues.push({ date: d, routeId: r.id, label: label, text: e.name + " さんは" + (off.kind === "kibou" ? "希望休" : "年休") + "の日です", sug: s ? s.id : null, sugName: s ? s.name : null });
+          issues.push({ date: d, routeId: r.id, label: label, text: e.name + " さんは" + (off.kind === "kibou" ? "希望休" : (off.kind === "blank" ? "空白（無し）" : "年休")) + "の日です", sug: s ? s.id : null, sugName: s ? s.name : null });
         }
       }
     });
@@ -2726,6 +2735,7 @@ function downloadCsv(){
       const asg = assignmentOf(e.id, d);
       if (off && off.kind === "kibou") cells.push("◎");
       else if (off && off.kind === "nenkyu") cells.push("年休");
+      else if (off && off.kind === "blank") cells.push("");
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
@@ -4208,7 +4218,7 @@ async function updateMyTileSub(){
     if (asg.error || off.error) return;
     let label = "今日は公休";
     if (off.data && off.data.length){
-      label = off.data[0].kind === "nenkyu" ? "今日は年休" : "今日は希望休";
+      label = off.data[0].kind === "nenkyu" ? "今日は年休" : (off.data[0].kind === "blank" ? "今日は空白（無し）" : "今日は希望休");
     } else if (asg.data && asg.data.length){
       const r = state.routes.find((x) => x.id === asg.data[0].route_id);
       label = "今日は" + (r ? r.name : "");
@@ -4237,7 +4247,7 @@ function renderMyRoster(){
   const offset = new Date(sp.y, sp.m - 1, sp.d).getDay(); // 日曜始まり
   const today = dateToStr(new Date());
   const routeName = (id) => { const r = state.routes.find((x) => x.id === id); return r ? r.name : ""; };
-  let work = 0, kibou = 0, nenkyu = 0;
+  let work = 0, kibou = 0, nenkyu = 0, blank = 0;
   const courseCounts = {};
   let html = "";
   for (let i = 0; i < offset; i++) html += '<div class="my-cell out"></div>';
@@ -4251,12 +4261,13 @@ function renderMyRoster(){
     let inner;
     if (off && off.kind === "kibou"){ kibou++; inner = '<div class="mc kibou">◎ 希望休</div>'; }
     else if (off && off.kind === "nenkyu"){ nenkyu++; inner = '<div class="mc nenkyu">年休</div>'; }
+    else if (off && off.kind === "blank"){ blank++; inner = '<div class="mc"></div>'; }
     else if (asg){ work++; courseCounts[asg.route_id] = (courseCounts[asg.route_id] || 0) + 1; inner = '<div class="mc">' + esc(routeName(asg.route_id)) + "</div>"; }
     else inner = '<div class="mc koukyu">○ 公休</div>';
     html += '<div class="my-cell' + (ds === today ? " today" : "") + '"><div class="md ' + dcls + '">' + dlabel + "</div>" + inner + "</div>";
   });
   $("myGrid").innerHTML = html;
-  const koukyu = dates.length - work - kibou - nenkyu;
+  const koukyu = dates.length - work - kibou - nenkyu - blank;
   const courseLine = Object.keys(courseCounts)
     .sort((a, b) => courseCounts[b] - courseCounts[a])
     .map((id) => esc(routeName(Number(id))) + " " + courseCounts[id] + "回")
