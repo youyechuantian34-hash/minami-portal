@@ -935,10 +935,12 @@
       <div id="periodCalGrid" class="cal-grid"></div>
     </div>
     <div class="controls no-print">
+      <button class="cbtn" id="btnRosterCal">希望休カレンダー</button>
       <button class="cbtn" id="btnPrint">印刷</button>
       <button class="cbtn" id="btnFullscreen">全画面</button>
       <span class="note" id="rosterHint"></span>
     </div>
+    <div class="no-print hidden" id="rosterCalPanel" style="margin-bottom:10px;"><div id="rosterCalSlot"></div></div>
     <div class="controls no-print hidden" id="adminControls">
       <button class="cbtn" id="btnPlan">計画時間</button>
       <button class="cbtn" id="btnAuto">自動作成</button>
@@ -3028,6 +3030,7 @@ function applyChatView(){
   $("mukiCalView").classList.toggle("hidden", chatState.view !== "tebajima" && chatState.view !== "shuka");
 }
 function openChat(kind){
+  moveCalHome();
   chatState.kind = kind;
   chatState.view = "messages";
   chatState.room = kind === "chat" ? "shift" : "gyomu";
@@ -3056,7 +3059,38 @@ function switchRoom(room){
   loadRoom(room).catch((err) =>
     showErr("投稿の取得に失敗しました：" + (err.message || err)));
 }
+let calHomeParent = null, calHomeNext = null;
+function moveCalToRoster(){
+  const cal = $("chatCalView");
+  if (!calHomeParent){ calHomeParent = cal.parentNode; calHomeNext = cal.nextSibling; }
+  $("rosterCalSlot").appendChild(cal);
+  cal.classList.remove("hidden");
+  $("btnViewMsg").textContent = "← 勤務表に戻る";
+}
+function moveCalHome(){
+  const cal = $("chatCalView");
+  if (calHomeParent && cal.parentNode !== calHomeParent){
+    calHomeParent.insertBefore(cal, calHomeNext);
+  }
+  $("rosterCalPanel").classList.add("hidden");
+  $("btnRosterCal").classList.remove("on");
+  $("btnViewMsg").textContent = "← メッセージに戻る";
+}
+function toggleRosterCal(){
+  const panel = $("rosterCalPanel");
+  if (!panel.classList.contains("hidden")){
+    moveCalHome();
+    return;
+  }
+  moveCalToRoster();
+  panel.classList.remove("hidden");
+  $("btnRosterCal").classList.add("on");
+  calState.periodStart = firstOpenPeriodStart();
+  loadCalendar().catch((err) => showErr("希望休の取得に失敗しました：" + (err.message || err)));
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 function switchChatView(view){
+  if (view === "calendar") moveCalHome();
   chatState.view = view;
   applyChatView();
   renderRoomTabs();
@@ -3873,6 +3907,7 @@ async function reflectCalendar(){
       if (ins.error) throw ins.error;
     }
     await loadRosterData();
+    if (!$("scrRoster").classList.contains("hidden")) renderRoster();
     await loadCalendar();
     $("calMsg").textContent = "登録しました。";
     const addedD = [...afterSet].filter((d) => !beforeSet.has(d)).sort();
@@ -4563,7 +4598,11 @@ function wireEvents(){
     onPhotoFiles(ev.target.files);
     ev.target.value = "";
   });
-  $("btnViewMsg").addEventListener("click", () => switchChatView("messages"));
+  $("btnViewMsg").addEventListener("click", () => {
+    if (!$("rosterCalPanel").classList.contains("hidden")){ moveCalHome(); return; }
+    switchChatView("messages");
+  });
+  $("btnRosterCal").addEventListener("click", toggleRosterCal);
   $("btnViewCal").addEventListener("click", () => switchChatView("calendar"));
   $("btnViewCalTop").addEventListener("click", () => switchChatView("calendar"));
   $("btnCalPrev").addEventListener("click", () => {
