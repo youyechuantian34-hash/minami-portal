@@ -3009,6 +3009,8 @@ function renderRoomTabs(){
   $("hoTitle").textContent = ho && hoRoute ? hoRoute.name + "コースの引き継ぎ事項" : "";
   const bcTgl = document.querySelector(".bc-toggle");
   if (bcTgl) bcTgl.style.display = ho ? "none" : "";
+  $("chatSearchInput").placeholder = chatState.room === "gyomu"
+    ? "🔍 全コース＋全体を検索（言葉・名前）" : "🔍 投稿を検索（言葉・名前）";
   $("chatInput").placeholder = ho && hoRoute
     ? hoRoute.name + "の引き継ぎ事項を入力" : "メッセージを入力";
   $("btnViewMsg").classList.toggle("on", chatState.view === "messages");
@@ -3070,6 +3072,7 @@ async function loadRoom(room){
     .eq("room", room).order("created_at", { ascending: true }).limit(500);
   if (error) throw error;
   chatState.messages = data || [];
+  if (room === "gyomu") chatState.gyomuSearchMsgs = null;
   await markReads(room);
   chatState.reads = {};
   try {
@@ -3100,7 +3103,9 @@ function buildMsgEl(m){
   row.className = "msg-row " + (own ? "own" : "other");
   const au = empById(m.author_id);
   let inner = "";
-  if (!own) inner += '<div class="msg-name">' + esc(au ? displayName(au) : "?") + "</div>";
+  const crossLabel = (chatState.room === "gyomu" && (chatState.query || "").trim() && m.room)
+    ? "【" + roomLabelOf(m.room) + "】" : "";
+  if (!own || crossLabel) inner += '<div class="msg-name">' + esc(crossLabel + (own ? "" : (au ? displayName(au) : "?"))) + "</div>";
   inner += '<div class="bubble' + (m.is_broadcast ? " broadcast" : "") + '">'
     + (m.is_broadcast ? '<span class="bc-badge">全員</span>' : "")
     + (m.body ? "<span>" + bodyHtml(m.body) + "</span>" : "");
@@ -3115,7 +3120,7 @@ function buildMsgEl(m){
   const rn = (chatState.reads && chatState.reads[m.id]) ? chatState.reads[m.id].size : 0;
   if (own) inner += '<div class="msg-read" data-mid="' + m.id + '">' + (rn ? "既読 " + rn : "未読") + "</div>";
   else if (rn) inner += '<div class="msg-read" data-mid="' + m.id + '">既読 ' + rn + "</div>";
-  if (reactionsAllowed(chatState.room)){
+  if (reactionsAllowed(chatState.room) && (!m.room || m.room === chatState.room)){
     const rxm = (chatState.reactionMap && chatState.reactionMap[m.id]) || {};
     let rx = "";
     REACTION_EMOJIS.forEach((e) => {
@@ -3153,6 +3158,9 @@ function buildMsgEl(m){
     // 「移動する」で全体⇔コース間を移せる（間違えたルームへの投稿の直し用）
     row.addEventListener("click", async (ev) => {
       if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read") || ev.target.closest(".rx-area")) return;
+      if (chatState.room === "gyomu" && (chatState.query || "").trim() && m.room && m.room !== "gyomu"){
+        switchRoom(m.room); return;
+      }
       const ho = isHandoverRoom(chatState.room);
       const opts = [];
       opts.push({ key: "done", label: "完了（削除する）", cls: "danger" });
@@ -3297,12 +3305,32 @@ async function openReactionPicker(targetId){
   const emoji = REACTION_EMOJIS[Number(sel.slice(1))];
   if (emoji) toggleReaction(targetId, emoji);
 }
+function roomLabelOf(room){
+  if (room === "gyomu") return "全体";
+  const r = handoverRouteOf(room);
+  return r ? r.name : room;
+}
+let gyomuSearchLoading = false;
+async function loadGyomuSearchMsgs(){
+  if (gyomuSearchLoading) return;
+  gyomuSearchLoading = true;
+  try {
+    const rooms = ["gyomu"].concat(state.routes.filter((r) => !isSpecialRoute(r)).map((r) => "gyomu-r" + r.id));
+    const { data, error } = await sb.from("chat_messages").select("*")
+      .in("room", rooms).order("created_at", { ascending: true }).limit(2000);
+    if (error) throw error;
+    chatState.gyomuSearchMsgs = data || [];
+  } catch (e) { /* 失敗時は全体のみの検索にフォールバック */ }
+  gyomuSearchLoading = false;
+  if (chatState.room === "gyomu" && (chatState.query || "").trim()) renderTimeline();
+}
 function renderTimeline(){
   const tl = $("timeline");
   tl.innerHTML = "";
   buildReactionMaps(chatState.messages);
-  const msgs = (chatState.messages || []).filter((m) => !parseReaction(m));
   const q = (chatState.query || "").trim().toLowerCase();
+  const crossSearch = !!(q && chatState.room === "gyomu" && chatState.gyomuSearchMsgs);
+  const msgs = ((crossSearch ? chatState.gyomuSearchMsgs : chatState.messages) || []).filter((m) => !parseReaction(m));
   const pin = $("pinnedArea");
   pin.innerHTML = "";
   const bcs = q ? [] : msgs.filter((m) => m.is_broadcast);
@@ -3315,7 +3343,7 @@ function renderTimeline(){
   }
   const shown = q ? msgs.filter((m) => msgMatchesQuery(m, q)) : msgs;
   const cntEl = $("chatSearchCount"), clrEl = $("btnSearchClear");
-  if (cntEl) cntEl.textContent = q ? shown.length + "件ヒット" : "";
+  if (cntEl) cntEl.textContent = q ? (crossSearch ? "全コースで" : "") + shown.length + "件ヒット" : "";
   if (clrEl) clrEl.classList.toggle("hidden", !q);
   if (!shown.length){
     tl.innerHTML = '<p class="note" style="text-align:center;">' + (q ? "「" + esc((chatState.query || "").trim()) + "」に一致する投稿はありません。" : "まだ投稿がありません。") + "</p>";
@@ -4382,6 +4410,7 @@ function wireEvents(){
   $("btnSend").addEventListener("click", sendMessage);
   $("chatSearchInput").addEventListener("input", (ev) => {
     chatState.query = ev.target.value;
+    if (chatState.room === "gyomu" && chatState.query.trim() && !chatState.gyomuSearchMsgs) loadGyomuSearchMsgs();
     renderTimeline();
     if ((chatState.query || "").trim()) scrollSearchIntoView();
   });
