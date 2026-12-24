@@ -2627,7 +2627,7 @@ function openCheck(){
   if (!issues.length){
     html += '<p class="note">問題は見つかりませんでした。</p>';
   } else {
-    html += '<p class="note">' + issues.length + " 件の問題が見つかりました。項目をタップするとその日の編集に飛びます。</p>";
+    html += '<p class="note">' + issues.length + " 件の問題が見つかりました。項目をタップすると勤務表のその日付に飛びます。</p>";
     issues.forEach((it) => {
       const tappable = it.date && it.label !== "公休数";
       html += '<div class="issue"' + (tappable ? ' data-goto="' + it.date + '" style="cursor:pointer;"' : "") + '><div class="ttl2">' + esc(it.label) + "</div><div>" + esc(it.text) + "</div>"
@@ -2647,7 +2647,10 @@ function openCheck(){
       closeModal();
       const th = document.querySelector('#rosterArea th.day-head[data-date="' + date + '"]');
       if (th) th.scrollIntoView({ block: "nearest", inline: "center" });
-      openDayEditor(date);
+      document.querySelectorAll('#rosterArea [data-date="' + date + '"]').forEach((el) => {
+        el.style.boxShadow = "inset 0 0 0 3px #ffd21f";
+        setTimeout(() => { el.style.boxShadow = ""; }, 3000);
+      });
     });
   });
 }
