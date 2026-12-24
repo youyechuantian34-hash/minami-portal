@@ -2627,33 +2627,27 @@ function openCheck(){
   if (!issues.length){
     html += '<p class="note">問題は見つかりませんでした。</p>';
   } else {
-    html += '<p class="note">' + issues.length + " 件の問題が見つかりました。</p>";
-    issues.forEach((it, i) => {
-      html += '<div class="issue"><div class="ttl2">' + esc(it.label) + "</div><div>" + esc(it.text) + "</div>"
+    html += '<p class="note">' + issues.length + " 件の問題が見つかりました。項目をタップするとその日の編集に飛びます。</p>";
+    issues.forEach((it) => {
+      const tappable = it.date && it.label !== "公休数";
+      html += '<div class="issue"' + (tappable ? ' data-goto="' + it.date + '" style="cursor:pointer;"' : "") + '><div class="ttl2">' + esc(it.label) + "</div><div>" + esc(it.text) + "</div>"
         + (it.sugName
           ? '<div class="sg">提案：' + esc(it.sugName) + ' さんなら入れます</div>'
-            + '<button class="mini" style="margin:6px 0 0;" data-fix="' + i + '">' + esc(it.sugName) + " さんを割り当てる</button>"
           : '<div class="sg">' + esc(it.note || "提案：その日に空いていて担当できる正社員がいません") + "</div>")
+        + (tappable ? '<div class="sg">タップでその日へ ›</div>' : "")
         + "</div>";
     });
   }
   html += '<button class="ghost" id="chkClose" style="margin-top:8px;">閉じる</button>';
   openModal(html);
   $("chkClose").addEventListener("click", closeModal);
-  document.querySelectorAll("#modalRoot [data-fix]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const it = issues[Number(b.dataset.fix)];
-      b.disabled = true; b.textContent = "処理中…";
-      try {
-        const r = routeById(it.routeId);
-        await upsertAssignment(it.sug, it.date, it.routeId, shortTime(r.end_max), false);
-        await loadRosterData();
-        renderRoster();
-        openCheck();
-      } catch (err) {
-        closeModal();
-        showErr("割当に失敗しました：" + (err.message || err));
-      }
+  document.querySelectorAll("#modalRoot [data-goto]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const date = card.dataset.goto;
+      closeModal();
+      const th = document.querySelector('#rosterArea th.day-head[data-date="' + date + '"]');
+      if (th) th.scrollIntoView({ block: "nearest", inline: "center" });
+      openDayEditor(date);
     });
   });
 }
