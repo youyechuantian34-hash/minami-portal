@@ -576,9 +576,10 @@
   .pv table.roster td.sum{font-weight:600;}
 
   /* 印刷用：紙のコース確認表（個人軸）様式。生産性等の上部行なし・A4横1枚 */
-  .pp{background:#fff; color:#000; font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  .pp{width:289mm; background:#fff; color:#000; font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; transform-origin:top left;}
+  .pp-fit{position:relative; overflow:hidden;}
   .pp *{-webkit-print-color-adjust:exact; print-color-adjust:exact; box-sizing:border-box;}
-  .pp .pp-issue{text-align:right; font-size:8pt; margin:0 0 1mm;}
+  .pp .pp-issue{text-align:right; font-size:8pt; margin:0 0 1mm; white-space:nowrap;}
   .pp .pp-head{display:flex; align-items:flex-end; gap:4mm;}
   .pp .pp-title{font-size:17pt; font-weight:800; letter-spacing:.02em; white-space:nowrap; line-height:1.1;}
   .pp .pp-boxes{margin-left:auto; display:flex; border:1.2px solid #000;}
@@ -586,11 +587,11 @@
   .pp .pp-boxes div:first-child{border-left:none;}
   .pp .pp-boxes .lbl{background:#fff;}
   .pp .pp-boxes b{font-weight:600;}
-  .pp .pp-plan{display:flex; align-items:baseline; font-size:8.5pt; margin:1.6mm 0 1.2mm;}
+  .pp .pp-plan{display:flex; align-items:baseline; font-size:8.5pt; margin:1.6mm 0 1.2mm; white-space:nowrap;}
   .pp .pp-plan .pp-legend{margin-left:auto; font-size:9pt;}
   .pp table{border-collapse:collapse; width:100%; table-layout:fixed; border:1.4px solid #000;}
   .pp th, .pp td{border:.6px solid #555; text-align:center; vertical-align:middle; padding:0; color:#000; background:#fff;}
-  .pp thead th{font-size:7.5pt; font-weight:600; height:4.6mm; line-height:1.15;}
+  .pp thead th{font-size:7.5pt; font-weight:600; height:4.6mm; line-height:1.15; overflow:hidden; white-space:nowrap;}
   .pp thead th.nm{text-align:left; padding-left:1.5mm; font-size:8.5pt;}
   .pp thead th.sumh{font-size:5.6pt; letter-spacing:-.05em; white-space:nowrap;}
   .pp thead th.sumg{font-size:6.5pt;}
@@ -606,7 +607,7 @@
   .pp td.sum{font-size:7.5pt; white-space:nowrap;}
   .pp td.sum1, .pp th.sum1{border-left:1.4px solid #000;}
   .pp td.cum1, .pp th.cum1{border-left:1.2px solid #000;}
-  .pv .pp{min-width:1080px;}
+  .pv{overflow:hidden;}
   /* 印刷専用エリア（画面では非表示） */
   #printArea{display:none;}
   /* 印刷 */
@@ -615,8 +616,8 @@
     #printArea{display:block !important;}
     #printViewArea{overflow:visible; border-radius:0; padding:0;}
     .pv{background:#fff; padding:0; overflow:visible;}
-    .pv .pp{min-width:0;}
-    .pp{width:100%;}
+    .pp-fit{height:auto !important; overflow:visible;}
+    .pp{width:100%; transform:none !important;}
     table.roster th.sum, table.roster td.sum{border-left:2px solid #666 !important; text-align:right; white-space:nowrap;}
     table.roster td.sum{font-weight:600;}
     body{background:#fff !important; color:#000;}
@@ -1010,7 +1011,7 @@
   <section id="scrPrint" class="hidden">
     <button class="back-btn no-print" id="btnPvBack">← 勤務表へ戻る</button>
     <div class="card no-print" style="margin-bottom:10px;">
-      <p class="note" style="margin:0;">印刷用の画面です。この表のまま印刷されます。</p>
+      <p class="note" style="margin:0;">印刷用の画面です。この表のまま印刷されます。印刷時は横向き・A4を選んでください。画面では全体が小さく表示されますが、指で拡大して確認できます。</p>
       <button class="cbtn" id="btnPvPrint" style="margin-top:8px;">印刷する</button>
       <p class="note" style="margin:8px 0 0;">ボタンで印刷が始まらない時は、共有メニュー（□に↑のマーク）の中の「プリント」からも印刷できます。</p>
     </div>
@@ -1918,10 +1919,23 @@ function renderPrintArea(){
   sec.classList.add("has-print");
 }
 /* 印刷プレビュー画面（アプリ内ブラウザ等で window.print() が効かない環境向け） */
-function openPrintView(){
-  $("printViewArea").innerHTML = $("printArea").innerHTML;
-  show("scrPrint");
+function fitPrintView(){
+  const wrap = $("printViewArea").querySelector(".pp-fit");
+  if (!wrap) return;
+  const pp = wrap.querySelector(".pp");
+  if (!pp) return;
+  pp.style.transform = "none";
+  const avail = $("printViewArea").clientWidth - 20; // .pv padding分
+  const scale = Math.min(1, avail / pp.offsetWidth);
+  pp.style.transform = "scale(" + scale + ")";
+  wrap.style.height = Math.ceil(pp.offsetHeight * scale) + "px";
 }
+function openPrintView(){
+  $("printViewArea").innerHTML = '<div class="pp-fit">' + $("printArea").innerHTML + "</div>";
+  show("scrPrint");
+  requestAnimationFrame(fitPrintView);
+}
+window.addEventListener("resize", () => { if (!$("scrPrint").classList.contains("hidden")) fitPrintView(); });
 
 /* ========= モーダル共通 ========= */
 function openModal(html){
@@ -4589,10 +4603,12 @@ function wireEvents(){
       // ホーム画面アプリでは window.print() が無反応になるため、印刷専用画面を別ウィンドウで開く
       const w = window.open("", "_blank");
       if (w){
-        const css = "body{font-family:sans-serif;color:#000;background:#fff;margin:4mm;}"
-          + ".pp{background:#fff; color:#000; font-family:\"Hiragino Kaku Gothic ProN\",\"Yu Gothic\",Meiryo,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact;}"
+        const css = "body{font-family:sans-serif;color:#000;background:#fff;margin:8px;}"
+          + ".pp-fit{position:relative;overflow:hidden;}"
+          + ".pnote{font-size:13px;color:#333;margin:0 0 10px;}"
+          + ".pp{width:289mm;transform-origin:top left;background:#fff; color:#000; font-family:\"Hiragino Kaku Gothic ProN\",\"Yu Gothic\",Meiryo,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact;}"
           + ".pp *{-webkit-print-color-adjust:exact; print-color-adjust:exact; box-sizing:border-box;}"
-          + ".pp .pp-issue{text-align:right; font-size:8pt; margin:0 0 1mm;}"
+          + ".pp .pp-issue{text-align:right; font-size:8pt; margin:0 0 1mm; white-space:nowrap;}"
           + ".pp .pp-head{display:flex; align-items:flex-end; gap:4mm;}"
           + ".pp .pp-title{font-size:17pt; font-weight:800; letter-spacing:.02em; white-space:nowrap; line-height:1.1;}"
           + ".pp .pp-boxes{margin-left:auto; display:flex; border:1.2px solid #000;}"
@@ -4600,11 +4616,11 @@ function wireEvents(){
           + ".pp .pp-boxes div:first-child{border-left:none;}"
           + ".pp .pp-boxes .lbl{background:#fff;}"
           + ".pp .pp-boxes b{font-weight:600;}"
-          + ".pp .pp-plan{display:flex; align-items:baseline; font-size:8.5pt; margin:1.6mm 0 1.2mm;}"
+          + ".pp .pp-plan{display:flex; align-items:baseline; font-size:8.5pt; margin:1.6mm 0 1.2mm; white-space:nowrap;}"
           + ".pp .pp-plan .pp-legend{margin-left:auto; font-size:9pt;}"
           + ".pp table{border-collapse:collapse; width:100%; table-layout:fixed; border:1.4px solid #000;}"
           + ".pp th, .pp td{border:.6px solid #555; text-align:center; vertical-align:middle; padding:0; color:#000; background:#fff;}"
-          + ".pp thead th{font-size:7.5pt; font-weight:600; height:4.6mm; line-height:1.15;}"
+          + ".pp thead th{font-size:7.5pt; font-weight:600; height:4.6mm; line-height:1.15; overflow:hidden; white-space:nowrap;}"
           + ".pp thead th.nm{text-align:left; padding-left:1.5mm; font-size:8.5pt;}"
           + ".pp thead th.sumh{font-size:5.6pt; letter-spacing:-.05em; white-space:nowrap;}"
           + ".pp thead th.sumg{font-size:6.5pt;}"
@@ -4621,10 +4637,11 @@ function wireEvents(){
           + ".pp td.sum1, .pp th.sum1{border-left:1.4px solid #000;}"
           + ".pp td.cum1, .pp th.cum1{border-left:1.2px solid #000;}"
           + ".closebtn{font-size:14px;padding:10px 16px;margin-bottom:12px;background:#111;color:#fff;border:none;border-radius:8px;}"
-          + "@media print{.closebtn{display:none;} body{margin:0;}}"
+          + "@media print{.closebtn,.pnote{display:none;} body{margin:0;} .pp-fit{height:auto !important;overflow:visible;} .pp{width:100%;transform:none !important;}}"
           + "@page{size:A4 landscape;margin:4mm;}";
         w.document.open();
-        w.document.write("<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>勤務表</title><style>" + css + "</style></head><body><button class=\"closebtn\" onclick=\"window.close()\">← 閉じる（ポータルに戻る）</button>" + $("printArea").innerHTML + "</body></html>");
+        const fitJs = "function fit(){var pp=document.querySelector('.pp');var wrap=document.querySelector('.pp-fit');if(!pp||!wrap)return;pp.style.transform='none';var s=Math.min(1,(window.innerWidth-16)/pp.offsetWidth);pp.style.transform='scale('+s+')';wrap.style.height=Math.ceil(pp.offsetHeight*s)+'px';}window.addEventListener('resize',fit);window.addEventListener('orientationchange',function(){setTimeout(fit,200);});fit();";
+        w.document.write("<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>勤務表</title><style>" + css + "</style></head><body><button class=\"closebtn\" onclick=\"window.close()\">← 閉じる（ポータルに戻る）</button><p class=\"pnote\">印刷時は横向き・A4を選んでください。画面では全体が小さく表示されますが、指で拡大して確認できます。</p><div class=\"pp-fit\">" + $("printArea").innerHTML + "</div><scr" + "ipt>" + fitJs + "</scr" + "ipt></body></html>");
         w.document.close();
         setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 600);
         return;
