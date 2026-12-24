@@ -238,6 +238,10 @@
   .shipper-head-days{display:grid; grid-template-columns:repeat(11,1fr); gap:3px; text-align:center; font-size:11px; color:var(--muted);}
   .shipper-head-days .today{color:var(--gold); font-weight:800;}
   .shipper-head-days .sun{color:var(--red);}
+  .shipper-row.added{cursor:pointer;}
+  .shipper-add-tag{font-size:10px; color:#ffb3a3; border:1px solid #e0654f; border-radius:999px; padding:0 6px; margin-left:6px; white-space:nowrap;}
+  .modal input[type="date"]{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font-size:16px; color-scheme:dark; width:100%;}
+  .shipper-form .qa-field{margin-bottom:10px;}
 
   /* マイ勤務表（月カレンダー） */
   .my-head{display:flex; align-items:baseline; gap:10px; margin:2px 0 4px;}
@@ -3408,11 +3412,13 @@ function buildMsgEl(m){
       const opts = [];
       opts.push({ key: "done", label: "完了（削除する）", cls: "danger" });
       opts.push({ key: "move", label: "移動する", cls: "primary" });
+      if (shipperVisible()) opts.push({ key: "shipper", label: "🎍 年末年始カレンダーに追加", cls: "ghost" });
       if (!own) opts.push({ key: "mention", label: "メンションする", cls: "ghost" });
       opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
       const sel = await showChoiceDialog(ho ? "この引き継ぎへの操作" : "この投稿への操作", opts);
       if (sel === "mention"){ addMentionByTap(m.author_id); return; }
       if (sel === "move"){ await moveMessage(m); return; }
+      if (sel === "shipper"){ openShipperAddForm(m); return; }
       if (sel !== "done") return;
       const conf = await showChoiceDialog("完了し削除しますか？", [
         { key: "ok", label: "削除する", cls: "danger" },
@@ -3427,10 +3433,17 @@ function buildMsgEl(m){
         showErr("削除に失敗しました：" + (err.message || err));
       }
     });
-  } else if (!own){
-    row.addEventListener("click", (ev) => {
+  } else {
+    row.addEventListener("click", async (ev) => {
       if (ev.target.closest(".msg-imgs") || ev.target.closest(".msg-read") || ev.target.closest(".rx-area")) return;
-      addMentionByTap(m.author_id);
+      if (!shipperVisible()){ if (!own) addMentionByTap(m.author_id); return; }
+      const opts = [];
+      if (!own) opts.push({ key: "mention", label: "メンションする", cls: "primary" });
+      opts.push({ key: "shipper", label: "🎍 年末年始カレンダーに追加", cls: "ghost" });
+      opts.push({ key: "cancel", label: "キャンセル", cls: "ghost" });
+      const sel = await showChoiceDialog("この投稿への操作", opts);
+      if (sel === "mention") addMentionByTap(m.author_id);
+      else if (sel === "shipper") openShipperAddForm(m);
     });
   }
   attachLongPress(row, m);
@@ -4574,8 +4587,8 @@ function renderMyRoster(){
 }
 
 /* ========= 荷主年末年始カレンダー（期間限定 2026-12-24〜2027-01-05） =========
-   業務連絡の投稿をもとに手動で登録する。新しい休み投稿は自動追加せず、
-   Museがユーザーに確認してからここへ追記して公開する。 */
+   定数分は業務連絡の投稿をもとに登録済み。投稿タップで追加された分は
+   chat_messages の room 'shipper-cal' に保存され、合算して表示する。 */
 const SHIPPER_SHOW_FROM = "2026-12-24";
 const SHIPPER_SHOW_TO = "2027-01-05";
 const SHIPPER_DATES = ["2026-12-26","2026-12-27","2026-12-28","2026-12-29","2026-12-30","2026-12-31","2027-01-01","2027-01-02","2027-01-03","2027-01-04","2027-01-05"];
@@ -4596,16 +4609,64 @@ function shipperVisible(){
   const t = dateToStr(new Date());
   return t >= SHIPPER_SHOW_FROM && t <= SHIPPER_SHOW_TO;
 }
+/* 投稿タップで追加された分は chat_messages の専用room 'shipper-cal' にJSONで保存。
+   検索・未読・リアクションはroom指定で取得しているため混入しない。 */
+const SHIPPER_COURSES = ["全体", "木沢", "相生", "日和佐", "牟岐西", "牟岐東", "由岐", "木頭"];
+const SHIPPER_COURSE_ORDER = ["木頭", "牟岐東", "牟岐西", "木沢", "相生", "日和佐", "由岐", "全体"];
+let shipperExtra = [];
+let shipperExtraLoaded = false;
+let shipperExtraLoading = null;
+async function loadShipperExtra(force){
+  if (!sb) return shipperExtra;
+  if (shipperExtraLoaded && !force) return shipperExtra;
+  if (shipperExtraLoading) return shipperExtraLoading;
+  shipperExtraLoading = (async () => {
+    try {
+      const { data, error } = await sb.from("chat_messages").select("*")
+        .eq("room", "shipper-cal").order("created_at", { ascending: true }).limit(500);
+      if (error) throw error;
+      shipperExtra = (data || []).map((row) => {
+        try {
+          const e = JSON.parse(row.body || "{}");
+          if (!e || !e.course || !e.name || !e.from || !e.to) return null;
+          return { course: e.course, name: e.name, from: e.from, to: e.to,
+                   note: e.note || "", msgId: e.srcMsgId || null, id: row.id, added: true };
+        } catch (err) { return null; }
+      }).filter(Boolean);
+      shipperExtraLoaded = true;
+    } catch (e) { /* 取得失敗時は定数分だけ表示 */ }
+    shipperExtraLoading = null;
+    return shipperExtra;
+  })();
+  return shipperExtraLoading;
+}
+function allShipperEntries(){
+  const order = (c) => {
+    const i = SHIPPER_COURSE_ORDER.indexOf(c);
+    return i < 0 ? SHIPPER_COURSE_ORDER.length : i;
+  };
+  return SHIPPER_CAL.concat(shipperExtra)
+    .map((e, i) => ({ e: e, i: i }))
+    .sort((a, b) => (order(a.e.course) - order(b.e.course)) || (a.i - b.i))
+    .map((x) => x.e);
+}
 function updateShipperBar(){
   const bar = $("shipperBar");
   if (!bar) return;
   if (!shipperVisible()){ bar.classList.add("hidden"); return; }
-  $("shipperBarSub").textContent = "12/26〜1/5の休み・集荷停止　全" + SHIPPER_CAL.length + "件（タップで一覧）";
-  bar.classList.remove("hidden");
+  const paint = () => {
+    $("shipperBarSub").textContent = "12/26〜1/5の休み・集荷停止　全" + allShipperEntries().length + "件（タップで一覧）";
+    bar.classList.remove("hidden");
+  };
+  paint();
+  if (!shipperExtraLoaded) loadShipperExtra(false).then(paint);
 }
-function openShipper(){
+async function openShipper(){
   renderShipper();
   show("scrShipper");
+  await loadShipperExtra(true);
+  renderShipper();
+  updateShipperBar();
 }
 function renderShipper(){
   const today = dateToStr(new Date());
@@ -4617,7 +4678,7 @@ function renderShipper(){
   }).join("");
   let html = "";
   let curCourse = "";
-  SHIPPER_CAL.forEach((e) => {
+  allShipperEntries().forEach((e) => {
     if (e.course !== curCourse){
       curCourse = e.course;
       html += '<div class="shipper-course">' + esc(curCourse) + (curCourse === "全体" ? "" : "コース") + "</div>";
@@ -4626,9 +4687,146 @@ function renderShipper(){
     const cells = SHIPPER_DATES.map((ds) =>
       '<div class="shipper-day' + (ds >= e.from && ds <= e.to ? " off" : "") + (ds === today ? " today" : "") + '"></div>'
     ).join("");
-    html += '<div class="shipper-row"><div><div class="shipper-name">' + esc(e.name) + '</div><div class="shipper-note">' + esc(e.note) + '</div></div><div class="shipper-days">' + cells + "</div></div>";
+    const tag = e.added ? '<span class="shipper-add-tag">追加分</span>' : "";
+    html += '<div class="shipper-row' + (e.added ? " added" : "") + '"'
+      + (e.added ? ' data-shipper-id="' + e.id + '"' : "") + '><div><div class="shipper-name">'
+      + esc(e.name) + tag + '</div><div class="shipper-note">' + esc(e.note) + '</div></div><div class="shipper-days">' + cells + "</div></div>";
   });
+  if (state.user && state.user.is_admin && shipperExtra.length){
+    html += '<p class="note" style="margin:12px 0 0;">「追加分」の行をタップすると削除できます（管理者のみ）。</p>';
+  }
   $("shipperBody").innerHTML = html;
+  $("shipperBody").querySelectorAll("[data-shipper-id]").forEach((row) => {
+    row.addEventListener("click", () => deleteShipperEntry(Number(row.dataset.shipperId)));
+  });
+}
+async function deleteShipperEntry(id){
+  if (!state.user || !state.user.is_admin) return;
+  const e = shipperExtra.find((x) => x.id === id);
+  if (!e) return;
+  const conf = await showChoiceDialog(
+    "「" + e.course + "／" + e.name + "」を年末年始カレンダーから削除しますか？", [
+      { key: "ok", label: "削除する", cls: "danger" },
+      { key: "cancel", label: "やめる", cls: "ghost" },
+    ]);
+  if (conf !== "ok") return;
+  try {
+    const { error } = await sb.from("chat_messages").delete().eq("id", id).eq("room", "shipper-cal");
+    if (error) throw error;
+    await loadShipperExtra(true);
+    renderShipper();
+    updateShipperBar();
+  } catch (err) {
+    showErr("削除に失敗しました：" + (err.message || err));
+  }
+}
+/* ---- 投稿文からの推測（初期表示用。必ずフォームで確認・編集できる） ---- */
+function shipperGuessDate(mo, d){
+  // 年末年始カレンダー用：12月は2026年、1月は2027年として扱う
+  const y = mo === 12 ? 2026 : (mo === 1 ? 2027 : (mo >= 10 ? 2026 : 2027));
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return "";
+  return fmtDate(y, mo, d);
+}
+function shipperGuessDates(body){
+  const t = String(body || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const found = [];
+  const re = /(\d{1,2})\s*(?:\/|月)\s*(\d{1,2})\s*日?((?:\s*[.．・]\s*\d{1,2})*)/g;
+  let mm;
+  while ((mm = re.exec(t)) !== null){
+    const mo = Number(mm[1]);
+    const days = [Number(mm[2])];
+    if (mm[3]) mm[3].split(/[.．・]/).forEach((x) => { const n = Number(x.trim()); if (n) days.push(n); });
+    days.forEach((d) => {
+      const ds = shipperGuessDate(mo, d);
+      if (ds && found.indexOf(ds) < 0) found.push(ds);
+    });
+  }
+  if (!found.length) return { from: "", to: "" };
+  found.sort();
+  if (found.length === 1){
+    const dateThenKara = /(\d{1,2}\s*(?:\/|月)\s*\d{1,2}\s*日?)\s*(から|〜|~)/.test(t);
+    if (/まで/.test(t) && !dateThenKara) return { from: "", to: found[0] };
+    if (/から/.test(t) && !/まで/.test(t)) return { from: found[0], to: "" };
+    return { from: found[0], to: found[0] };
+  }
+  return { from: found[0], to: found[found.length - 1] };
+}
+function shipperGuessName(body){
+  let t = String(body || "").trim().split(/\n/)[0].trim();
+  t = t.replace(/^【[^】]*】/, "").trim();
+  // 日付で始まる投稿は荷主名を推測しない
+  if (/^[0-9０-９]/.test(t)) return "";
+  const m = t.match(/^(.+?)(?=[0-9０-９]{1,2}[\/／月]|は|が|、|,|：|:|\s|　)/);
+  let name = m ? m[1] : t;
+  name = name.replace(/(さん|様)$/, "").trim();
+  if (!name || name.length > 20) return "";
+  if (/(休み|集荷|年末年始|お知らせ|連絡)/.test(name)) return "";
+  return name;
+}
+function openShipperAddForm(m){
+  if (!state.user) return;
+  const room = (m && m.room) || chatState.room;
+  let course = "全体";
+  const r = handoverRouteOf(room);
+  if (r && SHIPPER_COURSES.indexOf(r.name) >= 0) course = r.name;
+  const body = (m && m.body) || "";
+  const guess = shipperGuessDates(body);
+  const opts = SHIPPER_COURSES.map((c) =>
+    '<option value="' + esc(c) + '"' + (c === course ? " selected" : "") + ">"
+    + esc(c) + (c === "全体" ? "" : "コース") + "</option>").join("");
+  openModal(
+    '<div class="shipper-form">'
+    + "<h3>🎍 年末年始カレンダーに追加</h3>"
+    + '<p class="note" style="margin:0 0 10px;">投稿の内容から自動で入れています。合っているか確認して、直してから追加してください。</p>'
+    + '<div class="qa-field"><label>コース</label><select id="shCourse">' + opts + "</select></div>"
+    + '<div class="qa-field"><label>荷主名</label><input type="text" id="shName" value="' + esc(shipperGuessName(body)) + '" placeholder="例：きとうむら"></div>'
+    + '<div class="qa-field"><label>休み開始日</label><input type="date" id="shFrom" value="' + esc(guess.from) + '"></div>'
+    + '<div class="qa-field"><label>休み終了日</label><input type="date" id="shTo" value="' + esc(guess.to) + '"></div>'
+    + '<div class="qa-field"><label>要点（カレンダーに表示）</label><textarea id="shNote" rows="3">' + esc(body) + "</textarea></div>"
+    + '<p class="note" id="shErr" style="color:var(--red); margin:0 0 8px;"></p>'
+    + '<button class="primary" id="shSave">追加する</button>'
+    + '<button class="ghost" id="shCancel" style="margin-top:8px;">キャンセル</button>'
+    + "</div>"
+  );
+  $("shCancel").addEventListener("click", closeModal);
+  $("shSave").addEventListener("click", async () => {
+    const entry = {
+      course: $("shCourse").value,
+      name: $("shName").value.trim(),
+      from: $("shFrom").value,
+      to: $("shTo").value,
+      note: $("shNote").value.trim(),
+      srcMsgId: m ? m.id : null,
+    };
+    const errEl = $("shErr");
+    if (!entry.name){ errEl.textContent = "荷主名を入れてください。"; return; }
+    if (!entry.from || !entry.to){ errEl.textContent = "休みの開始日と終了日を入れてください。"; return; }
+    if (entry.from > entry.to){ errEl.textContent = "開始日が終了日より後になっています。"; return; }
+    await loadShipperExtra(true);
+    const dup = allShipperEntries().some((e) =>
+      e.course === entry.course && e.name === entry.name && e.from === entry.from);
+    if (dup){
+      errEl.textContent = "同じコース・荷主名・開始日のものが既に登録されています。";
+      return;
+    }
+    $("shSave").disabled = true;
+    try {
+      const { error } = await sb.from("chat_messages").insert({
+        room: "shipper-cal", author_id: state.user.id,
+        body: JSON.stringify(entry), is_broadcast: false, images: [],
+      });
+      if (error) throw error;
+      await loadShipperExtra(true);
+      updateShipperBar();
+      closeModal();
+      await showChoiceDialog(
+        "年末年始カレンダーに追加しました。\n" + entry.course + "／" + entry.name,
+        [{ key: "ok", label: "OK", cls: "primary" }]);
+    } catch (err) {
+      $("shSave").disabled = false;
+      errEl.textContent = "追加に失敗しました：" + (err.message || err);
+    }
+  });
 }
 
 /* ========= 初期化 ========= */
