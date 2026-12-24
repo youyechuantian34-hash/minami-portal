@@ -589,14 +589,14 @@
   .pp .pp-boxes b{font-weight:600;}
   .pp .pp-plan{display:flex; align-items:baseline; font-size:8.5pt; margin:1.6mm 0 1.2mm; white-space:nowrap;}
   .pp .pp-plan .pp-legend{margin-left:auto; font-size:9pt;}
-  .pp table{border-collapse:collapse; width:100%; table-layout:fixed; border:1.4px solid #000;}
-  .pp th, .pp td{border:.6px solid #555; text-align:center; vertical-align:middle; padding:0; color:#000; background:#fff;}
+  .pp table{border-collapse:collapse; width:100%; table-layout:fixed; border:2.2px solid #000;}
+  .pp th, .pp td{border:1.3px solid #222; text-align:center; vertical-align:middle; padding:0; color:#000; background:#fff;}
   .pp thead th{font-size:7.5pt; font-weight:600; height:4.6mm; line-height:1.15; overflow:hidden; white-space:nowrap;}
   .pp thead th.nm{text-align:left; padding-left:1.5mm; font-size:8.5pt;}
   .pp thead th.sumh{font-size:5.6pt; letter-spacing:-.05em; white-space:nowrap;}
   .pp thead th.sumg{font-size:6.5pt;}
   .pp tbody td{height:9.4mm; font-size:7pt; line-height:1.18; overflow:hidden;}
-  .pp tbody td.nm{text-align:left; padding-left:1.2mm; font-size:8pt; letter-spacing:-.03em; font-weight:600; white-space:nowrap;}
+  .pp tbody td.nm{text-align:left; padding-left:1.2mm; font-size:8pt; letter-spacing:-.03em; font-weight:600; white-space:nowrap;} .pp th.nm, .pp td.nm{border-right:1.8px solid #000;} .pp thead th{border-bottom:1.8px solid #000;}
   .pp td.wknd, .pp th.wknd{background:#d9d9d9 !important;}
   .pp td .cn{display:block; font-size:7pt; font-weight:600; white-space:nowrap; letter-spacing:-.03em;}
   .pp td .cn.long{font-size:5.9pt;}
@@ -605,8 +605,8 @@
   .pp td .kb{font-size:11pt; font-weight:700;}
   .pp td .nk{font-size:7.5pt;}
   .pp td.sum{font-size:7.5pt; white-space:nowrap;}
-  .pp td.sum1, .pp th.sum1{border-left:1.4px solid #000;}
-  .pp td.cum1, .pp th.cum1{border-left:1.2px solid #000;}
+  .pp td.sum1, .pp th.sum1{border-left:2.2px solid #000;}
+  .pp td.cum1, .pp th.cum1{border-left:1.8px solid #000;}
   .pv{overflow:hidden;}
   /* 印刷専用エリア（画面では非表示） */
   #printArea{display:none;}
@@ -4618,14 +4618,14 @@ function wireEvents(){
           + ".pp .pp-boxes b{font-weight:600;}"
           + ".pp .pp-plan{display:flex; align-items:baseline; font-size:8.5pt; margin:1.6mm 0 1.2mm; white-space:nowrap;}"
           + ".pp .pp-plan .pp-legend{margin-left:auto; font-size:9pt;}"
-          + ".pp table{border-collapse:collapse; width:100%; table-layout:fixed; border:1.4px solid #000;}"
-          + ".pp th, .pp td{border:.6px solid #555; text-align:center; vertical-align:middle; padding:0; color:#000; background:#fff;}"
+          + ".pp table{border-collapse:collapse; width:100%; table-layout:fixed; border:2.2px solid #000;}"
+          + ".pp th, .pp td{border:1.3px solid #222; text-align:center; vertical-align:middle; padding:0; color:#000; background:#fff;}"
           + ".pp thead th{font-size:7.5pt; font-weight:600; height:4.6mm; line-height:1.15; overflow:hidden; white-space:nowrap;}"
           + ".pp thead th.nm{text-align:left; padding-left:1.5mm; font-size:8.5pt;}"
           + ".pp thead th.sumh{font-size:5.6pt; letter-spacing:-.05em; white-space:nowrap;}"
           + ".pp thead th.sumg{font-size:6.5pt;}"
           + ".pp tbody td{height:9.4mm; font-size:7pt; line-height:1.18; overflow:hidden;}"
-          + ".pp tbody td.nm{text-align:left; padding-left:1.2mm; font-size:8pt; letter-spacing:-.03em; font-weight:600; white-space:nowrap;}"
+          + ".pp tbody td.nm{text-align:left; padding-left:1.2mm; font-size:8pt; letter-spacing:-.03em; font-weight:600; white-space:nowrap;} .pp th.nm, .pp td.nm{border-right:1.8px solid #000;} .pp thead th{border-bottom:1.8px solid #000;}"
           + ".pp td.wknd, .pp th.wknd{background:#d9d9d9 !important;}"
           + ".pp td .cn{display:block; font-size:7pt; font-weight:600; white-space:nowrap; letter-spacing:-.03em;}"
           + ".pp td .cn.long{font-size:5.9pt;}"
@@ -4634,8 +4634,8 @@ function wireEvents(){
           + ".pp td .kb{font-size:11pt; font-weight:700;}"
           + ".pp td .nk{font-size:7.5pt;}"
           + ".pp td.sum{font-size:7.5pt; white-space:nowrap;}"
-          + ".pp td.sum1, .pp th.sum1{border-left:1.4px solid #000;}"
-          + ".pp td.cum1, .pp th.cum1{border-left:1.2px solid #000;}"
+          + ".pp td.sum1, .pp th.sum1{border-left:2.2px solid #000;}"
+          + ".pp td.cum1, .pp th.cum1{border-left:1.8px solid #000;}"
           + ".closebtn{font-size:14px;padding:10px 16px;margin-bottom:12px;background:#111;color:#fff;border:none;border-radius:8px;}"
           + "@media print{.closebtn,.pnote{display:none;} body{margin:0;} .pp-fit{height:auto !important;overflow:visible;} .pp{width:100%;transform:none !important;}}"
           + "@page{size:A4 landscape;margin:4mm;}";
