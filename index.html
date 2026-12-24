@@ -945,6 +945,7 @@
       <button class="cbtn" id="btnPlan">計画時間</button>
       <button class="cbtn" id="btnAuto">自動作成</button>
       <button class="cbtn" id="btnCheck">チェック</button>
+      <button class="cbtn" id="btnUndo" disabled>元に戻す</button>
       <button class="cbtn" id="btnVersions">前に戻る</button>
       <button class="cbtn" id="btnCsv">CSV</button>
       <button class="cbtn" id="btnPhotoAdd">写真で追加</button>
@@ -1952,11 +1953,75 @@ async function upsertAssignment(empId, date, routeId, endTime, manual){
       { onConflict: "date,route_id" });
   if (error) throw error;
 }
+/* ========= 手動変更の取り消し（元に戻す） ========= */
+/* 手動保存の直前にその日の割当・希望休等の状態を記録し、直前の操作から順に戻せる。
+   既存の「前に戻る」は自動作成時点の版（schedule_versions）の復元で、こちらとは別機能。 */
+const undoStack = [];
+function captureDayState(date, label){
+  return {
+    date: date, label: label,
+    assignments: state.allAssignments.filter((a) => a.date === date).map((a) => ({
+      period_start: a.period_start, date: a.date, route_id: a.route_id,
+      employee_id: a.employee_id, end_time: a.end_time, end_time_manual: !!a.end_time_manual,
+    })),
+    offs: state.allOffs.filter((o) => o.date === date).map((o) => ({
+      employee_id: o.employee_id, date: o.date, kind: o.kind,
+    })),
+  };
+}
+function refreshUndoBtn(){
+  const b = $("btnUndo");
+  if (!b) return;
+  b.disabled = !undoStack.length;
+  b.textContent = undoStack.length ? "元に戻す（" + undoStack.length + "）" : "元に戻す";
+  b.title = undoStack.length ? "直前の手動変更を取り消します：" + undoStack[undoStack.length - 1].label : "";
+}
+function pushUndo(snap){
+  if (!snap) return;
+  undoStack.push(snap);
+  while (undoStack.length > 20) undoStack.shift();
+  refreshUndoBtn();
+}
+function clearUndo(){
+  undoStack.length = 0;
+  refreshUndoBtn();
+}
+async function undoLastManual(){
+  const snap = undoStack[undoStack.length - 1];
+  if (!snap) return;
+  const b = $("btnUndo");
+  if (b){ b.disabled = true; b.textContent = "戻しています…"; }
+  try {
+    const { error: delErr } = await sb.from("assignments").delete().eq("date", snap.date);
+    if (delErr) throw delErr;
+    const { error: delOffErr } = await sb.from("off_requests").delete().eq("date", snap.date);
+    if (delOffErr) throw delOffErr;
+    if (snap.assignments.length){
+      const { error } = await sb.from("assignments").insert(snap.assignments);
+      if (error) throw error;
+    }
+    if (snap.offs.length){
+      const { error } = await sb.from("off_requests").insert(snap.offs);
+      if (error) throw error;
+    }
+    undoStack.pop();
+    await loadRosterData();
+    renderRoster();
+    showErr("");
+  } catch (err) {
+    showErr("元に戻せませんでした：" + (err.message || err));
+  } finally {
+    refreshUndoBtn();
+  }
+}
 async function saveCellEdit(){
   if (!editing) return;
   const empId = editing.empId, date = editing.date;
   const me = empById(empId);
   const btn = $("ceSave");
+  const undoSnap = captureDayState(date, (me ? me.name : "") + " " + date + " のセル変更");
+  let undoPushed = false;
+  const commitUndo = () => { if (!undoPushed){ undoPushed = true; pushUndo(undoSnap); } };
   btn.disabled = true; btn.textContent = "保存中…";
   try {
     if (editing.selType === "koukyu"){
@@ -2010,11 +2075,13 @@ async function saveCellEdit(){
       await upsertAssignment(empId, date, routeId, timeVal, manual);
       await deleteOffRow(offAt(empId, date));
     }
+    commitUndo();
     closeModal();
     editing = null;
     await loadRosterData();
     renderRoster();
   } catch (err) {
+    commitUndo();
     btn.disabled = false; btn.textContent = "保存する";
     showErr("保存に失敗しました：" + (err.message || err));
   }
@@ -2059,9 +2126,11 @@ function openDayEditor(date){
   $("dayCancel").addEventListener("click", closeModal);
   document.querySelectorAll("#modalRoot [data-deloff]").forEach((b) => {
     b.addEventListener("click", async () => {
+      const undoSnap = captureDayState(date, date + " の希望休・年休・空白の解除");
       try {
         const { error } = await sb.from("off_requests").delete().eq("id", Number(b.dataset.deloff));
         if (error) throw error;
+        pushUndo(undoSnap);
         await loadRosterData();
         renderRoster();
         openDayEditor(date);
@@ -2091,6 +2160,7 @@ async function saveDayEdit(){
     $("dayMsg").textContent = dupName + " さんが複数のコースに選ばれています。";
     return;
   }
+  const undoSnap = captureDayState(date, date + " のその日の編集");
   btn.disabled = true; btn.textContent = "保存中…";
   try {
     const { error: delErr } = await sb.from("assignments").delete().eq("date", date);
@@ -2105,11 +2175,13 @@ async function saveDayEdit(){
       if (error) throw error;
       await deleteOffRow(offAt(pk.empId, date));
     }
+    pushUndo(undoSnap);
     closeModal();
     dayEditing = null;
     await loadRosterData();
     renderRoster();
   } catch (err) {
+    pushUndo(undoSnap);
     btn.disabled = false; btn.textContent = "保存する";
     $("dayMsg").textContent = "保存に失敗しました：" + (err.message || err);
   }
@@ -2467,6 +2539,7 @@ async function runAutoCreate(){
       const { error: insErr } = await sb.from("assignments").insert(rows);
       if (insErr) throw insErr;
     }
+    clearUndo(); // 自動作成で表全体が変わるため、手動変更の取り消し履歴は破棄する
     await loadRosterData();
     renderRoster();
     btn.disabled = false; btn.textContent = orig;
@@ -2708,6 +2781,7 @@ async function restoreVersion(v){
       const { error: insErr } = await sb.from("assignments").insert(rows);
       if (insErr) throw insErr;
     }
+    clearUndo(); // 版の復元で表全体が変わるため、手動変更の取り消し履歴は破棄する
     closeModal();
     await loadRosterData();
     renderRoster();
@@ -4429,6 +4503,7 @@ function wireEvents(){
   $("btnPlan").addEventListener("click", openPlanDialog);
   $("btnAuto").addEventListener("click", runAutoCreate);
   $("btnCheck").addEventListener("click", openCheck);
+  $("btnUndo").addEventListener("click", undoLastManual);
   $("btnVersions").addEventListener("click", openVersions);
   $("btnCsv").addEventListener("click", downloadCsv);
   /* v3：チャット */
