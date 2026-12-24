@@ -3174,6 +3174,7 @@ function switchChatView(view){
   applyChatView();
   renderRoomTabs();
   if (view === "calendar"){
+    window.scrollTo(0, 0);
     calState.periodStart = firstOpenPeriodStart();
     loadCalendar().catch((err) =>
       showErr("希望休の取得に失敗しました：" + (err.message || err)));
@@ -3476,7 +3477,7 @@ function renderTimeline(){
     }
     tl.appendChild(buildMsgEl(m));
   });
-  if (!q) requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+  if (!q && chatState.view === "messages") requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
 }
 
 /* ---- 長押し削除 ---- */
