@@ -1064,7 +1064,10 @@ const state = {
 function empById(id){ return state.employees.find((e) => e.id === id) || null; }
 function routeById(id){ return state.routes.find((r) => r.id === id) || null; }
 function canDrive(empId, routeId){ return state.empRoutes.some((er) => er.employee_id === empId && er.route_id === routeId); }
-function displayName(e){ return e.name + (e.is_support ? "（応援）" : ""); }
+const OFFICE_EMP_IDS = new Set([15]); // 内勤者（田中めぐみ）: 勤務表・集計・チェック・応援提案・希望休の対象外。チャット・業務連絡・Q&A・勤務表閲覧のみ
+function isOffice(e){ return !!e && OFFICE_EMP_IDS.has(e.id); }
+function rosterEmployees(){ return [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support && !isOffice(e))]; }
+function displayName(e){ return e.name + (isOffice(e) ? "（内勤）" : (e.is_support ? "（応援）" : "")); }
 
 /* ========= データ取得 ========= */
 async function loadBase(){
@@ -1272,7 +1275,9 @@ function renderHeader(){
   if (!state.user) return;
   $("hdrName").textContent = displayName(state.user);
   const b = $("hdrBadge");
-  b.textContent = state.user.is_admin ? "管理者" : "一般社員";
+  b.textContent = state.user.is_admin ? "管理者" : (isOffice(state.user) ? "内勤者" : "一般社員");
+  const myTile = document.querySelector('[data-goto="myroster"]');
+  if (myTile) myTile.style.display = isOffice(state.user) ? "none" : "";
   b.classList.toggle("staff", !state.user.is_admin);
   document.body.classList.toggle("is-admin", !!state.user.is_admin);
 }
@@ -1316,7 +1321,7 @@ function renderMembers(){
     nm.className = "nm"; nm.textContent = displayName(e);
     const bd = document.createElement("span");
     bd.className = "badge" + (e.is_admin ? "" : " staff");
-    bd.textContent = e.is_admin ? "管理者" : "一般社員";
+    bd.textContent = e.is_admin ? "管理者" : (isOffice(e) ? "内勤者" : "一般社員");
     const sw = document.createElement("label");
     sw.className = "switch";
     const inp = document.createElement("input");
@@ -1327,6 +1332,7 @@ function renderMembers(){
     inp.addEventListener("change", () => toggleAdmin(e, inp));
     row.appendChild(nm); row.appendChild(bd); row.appendChild(sw);
     list.appendChild(row);
+    if (isOffice(e)) return;
     const qr = document.createElement("div");
     qr.className = "qual-row";
     QUAL_DEFS.forEach((q) => {
@@ -1532,7 +1538,7 @@ function dayHeadCells(dates){
 }
 function renderPersonAxis(){
   const dates = periodDates(state.periodStart);
-  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  const ordered = rosterEmployees();
   let html = '<div class="tbl-wrap"><table class="roster"><thead><tr><th class="name-col">名前</th>' + dayHeadCells(dates) + "</tr></thead><tbody>";
   const meId = state.user ? state.user.id : null;
   const todayStr = dateToStr(new Date());
@@ -1710,7 +1716,7 @@ function renderFsView(){
   const plan = state.plans[ps];
   const periodsWithData = [...new Set(state.allAssignments.map((a) => a.period_start))]
     .filter((p) => p <= ps).sort();
-  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  const ordered = rosterEmployees();
   const paperMode = ordered.some((e) => summaryOverride(ps, e.id));
   const p1 = parseDateStr(dates[dates.length - 1]);
   const planTxt = plan != null ? (plan % 60 === 0 ? (plan / 60) + "時間" : fmtHM(plan)) : "未設定";
@@ -1775,7 +1781,7 @@ function renderPrintArea(){
   const plan = state.plans[ps];
   const periodsWithData = [...new Set(state.allAssignments.map((a) => a.period_start))]
     .filter((p) => p <= ps).sort();
-  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  const ordered = rosterEmployees();
   const p0 = parseDateStr(dates[0]), p1 = parseDateStr(dates[dates.length - 1]);
   const paperMode = ordered.some((e) => summaryOverride(ps, e.id));
   let html = '<div class="print-title">勤務表（' + p0.y + "年" + p0.m + "月" + p0.d + "日〜" + p1.m + "月" + p1.d + "日）</div>"
@@ -2099,7 +2105,7 @@ function openDayEditor(date){
     if (isSpecialRoute(r) && parseDateStr(date).m !== 12 && !assignmentAt(date, r.id)) return; // フリー・フリー2は12月だけ表示。添乗は配置のある日だけ表示
     const asg = assignmentAt(date, r.id);
     const capable = state.employees.filter((e) => canDrive(e.id, r.id));
-    const others = state.employees.filter((e) => !canDrive(e.id, r.id));
+    const others = state.employees.filter((e) => !canDrive(e.id, r.id) && !isOffice(e));
     let opts = '<option value="">未配置</option>';
     capable.forEach((e) => { opts += '<option value="' + e.id + '"' + (asg && asg.employee_id === e.id ? " selected" : "") + ">" + esc(displayName(e)) + "</option>"; });
     others.forEach((e) => { opts += '<option value="' + e.id + '"' + (asg && asg.employee_id === e.id ? " selected" : "") + ">⚠ " + esc(displayName(e)) + "</option>"; });
@@ -2336,7 +2342,7 @@ function weekDayCounts(excludePeriodStart){
 }
 async function offerSupportFill(ps){
   const dates = periodDates(ps);
-  const supports = state.employees.filter((e) => e.is_support);
+  const supports = state.employees.filter((e) => e.is_support && !isOffice(e));
   if (!supports.length) return 0;
   const counts = {};
   supports.forEach((e) => {
@@ -2796,7 +2802,7 @@ async function restoreVersion(v){
 function downloadCsv(){
   const ps = state.periodStart;
   const dates = periodDates(ps);
-  const ordered = [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)];
+  const ordered = rosterEmployees();
   function q(s){ return '"' + String(s).replace(/"/g, '""') + '"'; }
   const head = ["名前"].concat(dates.map((d) => {
     const p = parseDateStr(d);
@@ -3049,7 +3055,7 @@ function updateAnnounceBar(){
   const dl = parseDateStr(KIBOU_DEADLINE);
   const dd = new Date(dl.y, dl.m - 1, dl.d);
   const diff = Math.round((dd - today) / 86400000);
-  if (diff < 0 || diff > 7){ bar.classList.add("hidden"); return; }
+  if (diff < 0 || diff > 7 || isOffice(state.user)){ bar.classList.add("hidden"); return; }
   $("announceText").textContent = "希望休の締切は" + dl.m + "月" + dl.d + "日です（"
     + (diff === 0 ? "今日が締切です" : "あと" + diff + "日")
     + "）。まだの方は希望休カレンダーから入力してください";
@@ -3951,7 +3957,7 @@ function renderCalendar(){
   let listHtml = "";
   if (!keys.length) listHtml = '<p class="note">この期間の希望休はまだありません。</p>';
   const rosterOrder = {};
-  [...state.employees.filter((e) => !e.is_support), ...state.employees.filter((e) => e.is_support)]
+  rosterEmployees()
     .forEach((e, i) => { rosterOrder[e.id] = i; });
   keys.forEach((d) => {
     const p = parseDateStr(d);
@@ -3963,6 +3969,7 @@ function renderCalendar(){
   $("calList").innerHTML = listHtml;
 }
 async function reflectCalendar(){
+  if (isOffice(state.user)){ $("calMsg").textContent = "内勤者は希望休カレンダーの入力対象外です（閲覧のみ）。"; return; }
   const btn = $("btnCalReflect");
   btn.disabled = true; btn.textContent = "反映中…";
   try {
