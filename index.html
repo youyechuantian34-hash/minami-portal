@@ -238,7 +238,10 @@
   .shipper-head-days{display:grid; grid-template-columns:repeat(11,1fr); gap:3px; text-align:center; font-size:11px; color:var(--muted);}
   .shipper-head-days .today{color:var(--gold); font-weight:800;}
   .shipper-head-days .sun{color:var(--red);}
-  .shipper-row.added{cursor:pointer;}
+  .shipper-row{cursor:pointer;}
+  .shipper-memos{padding:2px 0 8px; border-bottom:1px solid var(--line); margin-top:-4px;}
+  .shipper-memo{font-size:12px; color:#ffd9a8; line-height:1.5; padding:2px 0 2px 8px; border-left:3px solid var(--gold); margin:4px 0;}
+  .shipper-memo .sm-meta{color:var(--muted); font-size:11px;}
   .shipper-add-tag{font-size:10px; color:#ffb3a3; border:1px solid #e0654f; border-radius:999px; padding:0 6px; margin-left:6px; white-space:nowrap;}
   .modal input[type="date"]{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font-size:16px; color-scheme:dark; width:100%;}
   .shipper-form .qa-field{margin-bottom:10px;}
@@ -4616,6 +4619,50 @@ const SHIPPER_COURSE_ORDER = ["木頭", "牟岐東", "牟岐西", "木沢", "相
 let shipperExtra = [];
 let shipperExtraLoaded = false;
 let shipperExtraLoading = null;
+let shipperNotes = [];
+let shipperNotesLoaded = false;
+let shipperNotesLoading = null;
+function shipperKey(e){
+  return e.added ? "id:" + e.id : "c:" + e.course + "|" + e.name + "|" + e.from;
+}
+async function loadShipperNotes(force){
+  if (!sb) return shipperNotes;
+  if (shipperNotesLoaded && !force) return shipperNotes;
+  if (shipperNotesLoading) return shipperNotesLoading;
+  shipperNotesLoading = (async () => {
+    try {
+      const { data, error } = await sb.from("chat_messages").select("*")
+        .eq("room", "shipper-cal-note").order("created_at", { ascending: true }).limit(1000);
+      if (error) throw error;
+      shipperNotes = (data || []).map((row) => {
+        try {
+          const n = JSON.parse(row.body || "{}");
+          if (!n || !n.key || !n.text) return null;
+          return { id: row.id, key: n.key, text: n.text, author_id: row.author_id, created_at: row.created_at };
+        } catch (err) { return null; }
+      }).filter(Boolean);
+      shipperNotesLoaded = true;
+    } catch (e) { /* 取得失敗時は追記なしで表示 */ }
+    shipperNotesLoading = null;
+    return shipperNotes;
+  })();
+  return shipperNotesLoading;
+}
+function shipperNotesFor(e){
+  const k = shipperKey(e);
+  return shipperNotes.filter((n) => n.key === k);
+}
+function shipperMemoHtml(e){
+  const notes = shipperNotesFor(e);
+  if (!notes.length) return "";
+  return '<div class="shipper-memos">' + notes.map((n) => {
+    const d = new Date(n.created_at);
+    const md = (d.getMonth() + 1) + "/" + d.getDate();
+    const who = empById(n.author_id);
+    const name = who ? who.name.split(/[ 　]/)[0] : "";
+    return '<div class="shipper-memo"><span class="sm-meta">' + esc(md + (name ? " " + name : "") + ":") + "</span> " + esc(n.text) + "</div>";
+  }).join("") + "</div>";
+}
 async function loadShipperExtra(force){
   if (!sb) return shipperExtra;
   if (shipperExtraLoaded && !force) return shipperExtra;
@@ -4664,7 +4711,7 @@ function updateShipperBar(){
 async function openShipper(){
   renderShipper();
   show("scrShipper");
-  await loadShipperExtra(true);
+  await Promise.all([loadShipperExtra(true), loadShipperNotes(true)]);
   renderShipper();
   updateShipperBar();
 }
@@ -4688,16 +4735,70 @@ function renderShipper(){
       '<div class="shipper-day' + (ds >= e.from && ds <= e.to ? " off" : "") + (ds === today ? " today" : "") + '"></div>'
     ).join("");
     const tag = e.added ? '<span class="shipper-add-tag">追加分</span>' : "";
-    html += '<div class="shipper-row' + (e.added ? " added" : "") + '"'
-      + (e.added ? ' data-shipper-id="' + e.id + '"' : "") + '><div><div class="shipper-name">'
-      + esc(e.name) + tag + '</div><div class="shipper-note">' + esc(e.note) + '</div></div><div class="shipper-days">' + cells + "</div></div>";
+    html += '<div class="shipper-row" data-shipper-key="' + esc(shipperKey(e)) + '"><div><div class="shipper-name">'
+      + esc(e.name) + tag + '</div><div class="shipper-note">' + esc(e.note) + '</div></div><div class="shipper-days">' + cells + "</div></div>"
+      + shipperMemoHtml(e);
   });
-  if (state.user && state.user.is_admin && shipperExtra.length){
-    html += '<p class="note" style="margin:12px 0 0;">「追加分」の行をタップすると削除できます（管理者のみ）。</p>';
-  }
+  html += '<p class="note" style="margin:12px 0 0;">荷主の行をタップすると、情報を追記できます。</p>';
   $("shipperBody").innerHTML = html;
-  $("shipperBody").querySelectorAll("[data-shipper-id]").forEach((row) => {
-    row.addEventListener("click", () => deleteShipperEntry(Number(row.dataset.shipperId)));
+  $("shipperBody").querySelectorAll("[data-shipper-key]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const e = allShipperEntries().find((x) => shipperKey(x) === row.dataset.shipperKey);
+      if (e) openShipperDetail(e);
+    });
+  });
+}
+
+function fmtShipperDate(ds){
+  const p = parseDateStr(ds);
+  return p.m + "/" + p.d;
+}
+function openShipperDetail(e){
+  const notes = shipperNotesFor(e);
+  const notesHtml = notes.length
+    ? notes.map((n) => {
+        const d = new Date(n.created_at);
+        const md = (d.getMonth() + 1) + "/" + d.getDate();
+        const who = empById(n.author_id);
+        const name = who ? who.name.split(/[ 　]/)[0] : "";
+        return '<div class="shipper-memo"><span class="sm-meta">' + esc(md + (name ? " " + name : "") + ":") + "</span> " + esc(n.text) + "</div>";
+      }).join("")
+    : '<p class="note" style="margin:0;">追記はまだありません。</p>';
+  const canDelete = e.added && state.user && state.user.is_admin;
+  openModal(
+    '<div class="shipper-form">'
+    + "<h3>" + esc(e.course + (e.course === "全体" ? "" : "コース") + "／" + e.name) + (e.added ? '<span class="shipper-add-tag">追加分</span>' : "") + "</h3>"
+    + '<p class="note" style="margin:0 0 10px;">休み期間：' + esc(fmtShipperDate(e.from) + "〜" + fmtShipperDate(e.to)) + "<br>" + esc(e.note) + "</p>"
+    + '<div class="qa-field"><label>追記メモ</label><div>' + notesHtml + "</div></div>"
+    + '<div class="qa-field"><label>情報を追記</label><textarea id="shMemoText" rows="3" placeholder="例：31日は午前中のみ集荷可"></textarea></div>'
+    + '<p class="note" id="shMemoErr" style="color:var(--red); margin:0 0 8px;"></p>'
+    + '<button class="primary" id="shMemoSave">追記する</button>'
+    + '<button class="ghost" id="shMemoClose" style="margin-top:8px;">閉じる</button>'
+    + (canDelete ? '<button class="ghost" id="shDelete" style="margin-top:8px; color:var(--red);">この荷主をカレンダーから削除（管理者）</button>' : "")
+    + "</div>"
+  );
+  $("shMemoClose").addEventListener("click", closeModal);
+  if (canDelete) $("shDelete").addEventListener("click", () => { closeModal(); deleteShipperEntry(e.id); });
+  $("shMemoSave").addEventListener("click", async () => {
+    const text = $("shMemoText").value.trim();
+    const errEl = $("shMemoErr");
+    if (!text){ errEl.textContent = "追記する内容を入れてください。"; return; }
+    if (!state.user){ errEl.textContent = "ログインが必要です。"; return; }
+    $("shMemoSave").disabled = true;
+    try {
+      const { error } = await sb.from("chat_messages").insert({
+        room: "shipper-cal-note", author_id: state.user.id,
+        body: JSON.stringify({ key: shipperKey(e), text: text }),
+        is_broadcast: false, images: [],
+      });
+      if (error) throw error;
+      await loadShipperNotes(true);
+      renderShipper();
+      openShipperDetail(e);
+    } catch (err) {
+      $("shMemoSave").disabled = false;
+      errEl.textContent = "追記に失敗しました：" + (err.message || err);
+    }
   });
 }
 async function deleteShipperEntry(id){
