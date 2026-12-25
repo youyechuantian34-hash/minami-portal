@@ -243,6 +243,7 @@
   .shipper-memo{font-size:12px; color:#ffd9a8; line-height:1.5; padding:2px 0 2px 8px; border-left:3px solid var(--gold); margin:4px 0;}
   .shipper-memo .sm-meta{color:var(--muted); font-size:11px;}
   .shipper-add-tag{font-size:10px; color:#ffb3a3; border:1px solid #e0654f; border-radius:999px; padding:0 6px; margin-left:6px; white-space:nowrap;}
+  .shipper-memo-badge{font-size:10px; color:#ffd9a8; border:1px solid var(--gold); border-radius:999px; padding:0 6px; margin-left:6px; white-space:nowrap;}
   .modal input[type="date"]{background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font-size:16px; color-scheme:dark; width:100%;}
   .shipper-form .qa-field{margin-bottom:10px;}
 
@@ -4652,16 +4653,10 @@ function shipperNotesFor(e){
   const k = shipperKey(e);
   return shipperNotes.filter((n) => n.key === k);
 }
-function shipperMemoHtml(e){
+function shipperMemoBadge(e){
   const notes = shipperNotesFor(e);
   if (!notes.length) return "";
-  return '<div class="shipper-memos">' + notes.map((n) => {
-    const d = new Date(n.created_at);
-    const md = (d.getMonth() + 1) + "/" + d.getDate();
-    const who = empById(n.author_id);
-    const name = who ? who.name.split(/[ 　]/)[0] : "";
-    return '<div class="shipper-memo"><span class="sm-meta">' + esc(md + (name ? " " + name : "") + ":") + "</span> " + esc(n.text) + "</div>";
-  }).join("") + "</div>";
+  return '<span class="shipper-memo-badge">情報あり</span>';
 }
 async function loadShipperExtra(force){
   if (!sb) return shipperExtra;
@@ -4736,10 +4731,9 @@ function renderShipper(){
     ).join("");
     const tag = e.added ? '<span class="shipper-add-tag">追加分</span>' : "";
     html += '<div class="shipper-row" data-shipper-key="' + esc(shipperKey(e)) + '"><div><div class="shipper-name">'
-      + esc(e.name) + tag + '</div><div class="shipper-note">' + esc(e.note) + '</div></div><div class="shipper-days">' + cells + "</div></div>"
-      + shipperMemoHtml(e);
+      + esc(e.name) + tag + shipperMemoBadge(e) + '</div><div class="shipper-note">' + esc(e.note) + '</div></div><div class="shipper-days">' + cells + "</div></div>";
   });
-  html += '<p class="note" style="margin:12px 0 0;">荷主の行をタップすると、情報を追記できます。</p>';
+  html += '<p class="note" style="margin:12px 0 0;">荷主の行をタップすると、追記メモの確認と情報の追記ができます。</p>';
   $("shipperBody").innerHTML = html;
   $("shipperBody").querySelectorAll("[data-shipper-key]").forEach((row) => {
     row.addEventListener("click", () => {
