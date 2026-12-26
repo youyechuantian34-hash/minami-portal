@@ -2255,6 +2255,7 @@ async function saveCellEdit(){
       await deleteOffRow(offAt(empId, date));
     }
     commitUndo();
+    opLog("勤務表セル変更: " + (me ? me.name : "") + " " + date + " を変更");
     closeModal();
     editing = null;
     await loadRosterData();
@@ -2313,6 +2314,7 @@ function openCourseMode(date){
           if (error) throw error;
         }
       }
+      opLog("コース統合設定: " + date + " 牟岐1=" + (sel.muki ? "あり" : "なし") + " 木頭相生=" + (sel.kitouAioi ? "あり" : "なし"));
       closeModal();
       await loadRosterData();
       renderRoster();
@@ -2421,6 +2423,7 @@ async function saveDraft(){
   btn.disabled = true; btn.textContent = "保存中…";
   try {
     await saveVersion(ps);
+    opLog("勤務表を保存（" + label + "）");
     /* 保存したら、もう一方の管理者へ通知（確定前でも分かるように） */
     fetch("/api/notify", {
       method: "POST",
@@ -2814,6 +2817,7 @@ async function runAutoCreate(){
         + (lessN ? "／少ない " + lessN + " 人" : "")
         + (moreN ? "／多い " + moreN + " 人" : "");
     }
+    opLog("勤務表を自動作成（" + ps + "〜）");
     await showChoiceDialog(
       (filled > 0
         ? "自動作成が終わりました。応援者 " + filled + " 件を配置しました。未配置が残っていないか「チェック」で確認できます。"
@@ -5705,6 +5709,14 @@ async function togglePush(){
     if (sub) await disablePush(); else await enablePush();
   } catch (e) { enablePush(); }
 }
+/* 管理者の操作ログ（chat_messages room 'op-log'）。百花が中田さんの操作を舛田さんへ知らせるために使う */
+function opLog(text){
+  try {
+    sb.from("chat_messages").insert({
+      room: "op-log", author_id: state.user.id, body: text, is_broadcast: false, images: [],
+    }).then(() => {}, () => {});
+  } catch (e) {}
+}
 function notifyAdminsKibou(added, removed){
   try {
     const fmt = (d) => { const p = d.split("-"); return Number(p[1]) + "/" + Number(p[2]); };
@@ -5796,6 +5808,7 @@ async function finalizeRoster(){
       }),
     });
     const j = await res.json().catch(() => ({}));
+    opLog("勤務表を確定（" + label + "）");
     await showChoiceDialog(
       "勤務表の確定を通知しました（" + (j.sent != null ? j.sent : 0) + "台のスマホに送信）。",
       [{ key: "ok", label: "OK", cls: "primary" }]
