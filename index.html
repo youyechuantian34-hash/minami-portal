@@ -1024,6 +1024,7 @@
       <button class="cbtn" id="btnVersions">前に戻る</button>
       <button class="cbtn" id="btnCsv">CSV</button>
       <button class="cbtn" id="btnPhotoAdd">写真で追加</button>
+      <button class="cbtn" id="btnSaveDraft" style="background:#1e8449; border-color:#27ae60; color:#fff; font-weight:700;">保存</button>
       <button class="cbtn" id="btnFinalize" style="background:#b03a2e; border-color:#e74c3c; color:#fff; font-weight:700;">確定</button>
     </div>
     <div class="card no-print hidden" id="photoAddPanel" style="margin-bottom:10px;">
@@ -2406,7 +2407,10 @@ async function saveVersion(ps){
       date: a.date, route_id: a.route_id, employee_id: a.employee_id,
       end_time: a.end_time, end_time_manual: !!a.end_time_manual,
     }));
-  const { error } = await sb.from("schedule_versions").insert({ period_start: ps, snapshot: rows });
+  const offs = state.allOffs.filter((o) => periodStartOf(o.date) === ps)
+    .map((o) => ({ employee_id: o.employee_id, date: o.date, kind: o.kind }));
+  const { error } = await sb.from("schedule_versions")
+    .insert({ period_start: ps, snapshot: { assignments: rows, offs: offs } });
   if (error) throw error;
   // 期間ごとに新しい順に最大5件まで（古いものを削除）
   const { data, error: e2 } = await sb.from("schedule_versions")
@@ -2414,6 +2418,26 @@ async function saveVersion(ps){
   if (!e2 && data && data.length > 5){
     const oldIds = data.slice(5).map((v) => v.id);
     await sb.from("schedule_versions").delete().in("id", oldIds);
+  }
+}
+
+/* 作りかけを一旦保存（確定前）。「前に戻る」からこの時点に戻せる */
+async function saveDraft(){
+  const ps = state.periodStart;
+  const dates = periodDates(ps);
+  const f = (ds) => { const q = parseDateStr(ds); return q.m + "月" + q.d + "日"; };
+  const label = dates.length ? f(dates[0]) + "〜" + f(dates[dates.length - 1]) : ps;
+  const btn = $("btnSaveDraft");
+  btn.disabled = true; btn.textContent = "保存中…";
+  try {
+    await saveVersion(ps);
+    await showChoiceDialog(
+      "作りかけの勤務表（" + label + "）を保存しました。\n続きを作って大丈夫です。保存した時点に戻したい時は「前に戻る」から選んでください（保存は新しい順に最大5件まで）。",
+      [{ key: "ok", label: "OK", cls: "primary" }]);
+  } catch (err) {
+    showErr("保存に失敗しました：" + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = "保存";
   }
 }
 
@@ -2872,10 +2896,11 @@ async function openVersions(){
     if (error) throw error;
     let html = "<h3>前に戻る（保存された版）</h3>";
     if (!data.length){
-      html += '<p class="note">この期間の版はまだありません。自動作成を実行すると、その時点の表が版として保存されます。</p>';
+      html += '<p class="note">この期間の保存はまだありません。「保存」ボタンを押すと、その時点の作りかけが保存されます。</p>';
     }
     data.forEach((v) => {
-      const cnt = Array.isArray(v.snapshot) ? v.snapshot.length : 0;
+      const cnt = Array.isArray(v.snapshot) ? v.snapshot.length
+        : (v.snapshot && Array.isArray(v.snapshot.assignments) ? v.snapshot.assignments.length : 0);
       html += '<div class="ver-row"><span>' + esc(new Date(v.created_at).toLocaleString("ja-JP"))
         + "（割当 " + cnt + ' 件）</span><button class="mini" data-ver="' + v.id + '">この版に戻す</button></div>';
     });
@@ -2906,7 +2931,8 @@ async function restoreVersion(v){
     await saveVersion(ps);
     const { error: delErr } = await sb.from("assignments").delete().eq("period_start", ps);
     if (delErr) throw delErr;
-    const snap = Array.isArray(v.snapshot) ? v.snapshot : [];
+    const snap = Array.isArray(v.snapshot) ? v.snapshot
+      : (v.snapshot && Array.isArray(v.snapshot.assignments) ? v.snapshot.assignments : []);
     if (snap.length){
       const rows = snap.map((s) => ({
         period_start: ps, date: s.date, route_id: s.route_id, employee_id: s.employee_id,
@@ -2914,6 +2940,17 @@ async function restoreVersion(v){
       }));
       const { error: insErr } = await sb.from("assignments").insert(rows);
       if (insErr) throw insErr;
+    }
+    // 新形式の保存は希望休・年休・空白もその時点に戻す（旧形式は割当のみ）
+    if (v.snapshot && !Array.isArray(v.snapshot) && Array.isArray(v.snapshot.offs)){
+      const dates = periodDates(ps);
+      const { error: offDelErr } = await sb.from("off_requests").delete()
+        .gte("date", dates[0]).lte("date", dates[dates.length - 1]);
+      if (offDelErr) throw offDelErr;
+      if (v.snapshot.offs.length){
+        const { error: offInsErr } = await sb.from("off_requests").insert(v.snapshot.offs);
+        if (offInsErr) throw offInsErr;
+      }
     }
     clearUndo(); // 版の復元で表全体が変わるため、手動変更の取り消し履歴は破棄する
     closeModal();
@@ -5036,6 +5073,7 @@ function wireEvents(){
   $("btnCheck").addEventListener("click", openCheck);
   $("btnUndo").addEventListener("click", undoLastManual);
   $("btnVersions").addEventListener("click", openVersions);
+  $("btnSaveDraft").addEventListener("click", saveDraft);
   $("btnCsv").addEventListener("click", downloadCsv);
   /* v3：チャット */
   $("btnChatReload").addEventListener("click", () => {
