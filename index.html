@@ -2654,7 +2654,7 @@ async function runAutoCreate(){
       regulars.forEach((e) => { cnt[e.id] = 0; });
       const out = [];
       const usedByDate = {};
-      let holes = 0, liftMiss = 0;
+      let holes = 0, liftMiss = 0, mgrMiss = 0;
       dates.forEach((d) => {
         const usedToday = new Set();
         const wk = mondayOf(d);
@@ -2694,6 +2694,10 @@ async function runAutoCreate(){
         });
         usedByDate[d] = usedToday;
         if (!liftCovered) liftMiss++;
+        /* 運行管理・整備管理は管理者か補助者が1人でも出勤していれば穴にならない。
+           希望休でない管理者を出勤させる組み合わせを優先する。 */
+        const duty = [...usedToday];
+        if (!duty.some((id) => inUnkanPool(id)) || !duty.some((id) => inSeibiPool(id))) mgrMiss++;
       });
       /* フリーは12月限定のため入れない。公休（希望休含む）が設定より
          増える分は全員に均等に寄せ、特定の人だけ休みが増えないようにする。 */
@@ -2704,17 +2708,18 @@ async function runAutoCreate(){
         capDev += dev; sqDev += dev * dev;
         if (dev > maxDev) maxDev = dev;
       });
-      return { rows: out, holes: holes, liftMiss: liftMiss, capDev: capDev, maxDev: maxDev, sqDev: sqDev, counts: cnt };
+      return { rows: out, holes: holes, liftMiss: liftMiss, mgrMiss: mgrMiss, capDev: capDev, maxDev: maxDev, sqDev: sqDev, counts: cnt };
     }
     let best = null;
     for (let seed = 0; seed < 10000; seed++){
       const t = buildTrial(seed);
       if (!best || t.holes < best.holes
-        || (t.holes === best.holes && t.liftMiss < best.liftMiss)
-        || (t.holes === best.holes && t.liftMiss === best.liftMiss && t.maxDev < best.maxDev)
-        || (t.holes === best.holes && t.liftMiss === best.liftMiss && t.maxDev === best.maxDev && t.sqDev < best.sqDev)){
+        || (t.holes === best.holes && t.mgrMiss < best.mgrMiss)
+        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss < best.liftMiss)
+        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.maxDev < best.maxDev)
+        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.maxDev === best.maxDev && t.sqDev < best.sqDev)){
         best = t;
-        if (best.holes === 0 && best.liftMiss === 0 && best.maxDev <= 1) break;
+        if (best.holes === 0 && best.mgrMiss === 0 && best.liftMiss === 0 && best.maxDev <= 1) break;
       }
     }
     const rows = best.rows;
