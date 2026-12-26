@@ -516,7 +516,10 @@
   .cal-cell{
     min-height:58px; border:1px solid var(--line); border-radius:8px; padding:3px;
     font-size:12px; background:var(--panel2); cursor:pointer;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
   }
+  .cal-cell.hasev{touch-action:pan-y;}
+  .cal-cell.longpressing{outline:2px solid #7ee2a8; outline-offset:-2px;}
   .cal-cell.empty{border:none; background:transparent; cursor:default; min-height:0;}
   .cal-cell.staged{border:2px solid #ffd94d; background:#ffd21f; color:#141414;}
   .cal-cell.req{background:#ffd21f; color:#141414;}
@@ -4217,6 +4220,7 @@ function renderCalendar(){
     const saved = calState.saved.has(d);
     const others = calState.all.filter((o) => o.date === d && o.employee_id !== state.user.id);
     let cls = "cal-cell";
+    if (LOCAL_EVENTS_BY_DATE[d] && LOCAL_EVENTS_BY_DATE[d].length) cls += " hasev";
     if (staged) cls += " staged";
     if (!staged && saved) cls += " removed";
     if (!staged && others.length) cls += " req";
@@ -4234,7 +4238,37 @@ function renderCalendar(){
   const grid = $("calGrid");
   grid.innerHTML = html;
   grid.querySelectorAll("[data-caldate]").forEach((c) => {
+    // イベントのある日は長押し（約500ms）で詳細ダイアログを開く。長押し後のclickは抑止して希望休の選択・解除を誤発動させない
+    if (c.classList.contains("hasev")){
+      let lpTimer = null, lpX = 0, lpY = 0;
+      const lpCancel = () => {
+        if (lpTimer){ clearTimeout(lpTimer); lpTimer = null; }
+        c.classList.remove("longpressing");
+      };
+      c.addEventListener("touchstart", (ev) => {
+        if (ev.touches.length !== 1) { lpCancel(); return; }
+        lpX = ev.touches[0].clientX; lpY = ev.touches[0].clientY;
+        lpCancel();
+        c.classList.add("longpressing");
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          c.classList.remove("longpressing");
+          c.dataset.suppressClickUntil = String(Date.now() + 800);
+          if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
+          showLocalEvents(c.dataset.caldate);
+        }, 500);
+      }, { passive: true });
+      c.addEventListener("touchmove", (ev) => {
+        if (!lpTimer) return;
+        const t = ev.touches[0];
+        if (Math.abs(t.clientX - lpX) > 10 || Math.abs(t.clientY - lpY) > 10) lpCancel();
+      }, { passive: true });
+      c.addEventListener("touchend", lpCancel, { passive: true });
+      c.addEventListener("touchcancel", lpCancel, { passive: true });
+      c.addEventListener("contextmenu", (ev) => { ev.preventDefault(); });
+    }
     c.addEventListener("click", (ev) => {
+      if (c.dataset.suppressClickUntil && Date.now() < Number(c.dataset.suppressClickUntil)) return;
       const chip = ev.target.closest ? ev.target.closest("[data-evdate]") : null;
       if (chip){ showLocalEvents(chip.dataset.evdate); return; }
       const d = c.dataset.caldate;
