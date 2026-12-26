@@ -2707,7 +2707,7 @@ async function runAutoCreate(){
       return { rows: out, holes: holes, liftMiss: liftMiss, capDev: capDev, maxDev: maxDev, sqDev: sqDev, counts: cnt };
     }
     let best = null;
-    for (let seed = 0; seed < 3000; seed++){
+    for (let seed = 0; seed < 10000; seed++){
       const t = buildTrial(seed);
       if (!best || t.holes < best.holes
         || (t.holes === best.holes && t.liftMiss < best.liftMiss)
