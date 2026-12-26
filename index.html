@@ -2644,91 +2644,121 @@ async function runAutoCreate(){
     const caps = {};
     regulars.forEach((e) => { caps[e.id] = koukyuWorkCap(ps, e.id, dates.length); });
     const baseWeekCounts = weekDayCounts(ps);
-    const workRoutes = state.routes.filter((r) => !isSpecialRoute(r)); // 日ごとの統合は effectiveRoutes(d) で反映
     /* 7稼働をきっちり埋めるため、担当できる人が少ないコースから先に埋める方式で
-       複数回試行し、穴が最も少ない（同数なら公休設定との差が小さい）結果を採用する。
-       木頭のように担当者が限られるコースを後回しにすると穴が増えるため。 */
-    function buildTrial(seed){
-      let s32 = seed >>> 0;
-      const rand = () => { s32 = (s32 * 1664525 + 1013904223) >>> 0; return s32 / 4294967296; };
-      const jitter = {};
-      regulars.forEach((e) => { jitter[e.id] = seed === 0 ? 0 : rand() * 3; });
-      const wc = Object.assign({}, baseWeekCounts);
-      const cnt = {};
-      regulars.forEach((e) => { cnt[e.id] = 0; });
-      const out = [];
-      const usedByDate = {};
-      let holes = 0, liftMiss = 0, mgrMiss = 0, streak5 = 0, streak4 = 0;
-      /* 連勤管理: 前期間の勤務も数え、最大5連勤まで（6連勤は作らない）。
-         できるだけ1〜4連勤に抑えるため、5連勤・4連勤になる配置は後回しにする。
-         週40時間（月曜始まり・1日8時間・週5日まで）は wc で別に守る。 */
-      const worked = {};
-      regulars.forEach((e) => { worked[e.id] = new Set(); });
+       複数回試行し、評価が最も良い結果を採用する。
+       木頭のように担当者が限られるコースを後回しにすると穴が増えるため。
+       評価の優先順位: コース穴 > 管理者不在 > リフト不在 > 5連勤 > 4連勤 > 公休偏差。
+       5連勤は実質ハード制約として扱い、穴・管理者・リフトを増やしてまで消すことは
+       しないが、それ以外（4連勤・公休偏差）より圧倒的に重く見る。試行の大半は
+       「最大4連勤」の厳格モードで生成し、5連勤ゼロの解を探す。どうしても見つから
+       ない場合のみ、5連勤を許すモードの解で最小限の5連勤に妥協する。 */
+    const mondays = dates.map((d) => mondayOf(d));
+    const eligByDate = dates.map((d) => effectiveRoutes(d).map((r) => ({
+      route: r,
+      emps: regulars.filter((e) => canDriveMode(e.id, r.id, d) && !offSet.has(e.id + "|" + d)),
+    })));
+    const liftFlag = {}, unkanFlag = {}, seibiFlag = {};
+    regulars.forEach((e) => {
+      liftFlag[e.id] = isLiftHolder(e.id);
+      unkanFlag[e.id] = inUnkanPool(e.id);
+      seibiFlag[e.id] = inSeibiPool(e.id);
+    });
+    /* 連勤管理: 前期間の勤務も数える。期間開始前日までの連続勤務日数を初期値にする
+       （例: 前期間末に4連勤中の人は、初日に出勤すると5連勤になる）。
+       週40時間（月曜始まり・1日8時間・週5日まで）は wc で別に守る。 */
+    const initStreak = {};
+    {
+      const workedPrev = new Set();
       state.allAssignments.forEach((a) => {
-        if (a.period_start !== ps && worked[a.employee_id]) worked[a.employee_id].add(a.date);
+        if (a.period_start !== ps) workedPrev.add(a.employee_id + "|" + a.date);
       });
-      const streakBefore = (empId, d) => {
+      const p0 = parseDateStr(dates[0]);
+      regulars.forEach((e) => {
         let n = 0;
-        const p0 = parseDateStr(d);
         const dt = new Date(p0.y, p0.m - 1, p0.d);
         for (;;){
           dt.setDate(dt.getDate() - 1);
-          if (!worked[empId].has(dateToStr(dt))) break;
+          if (!workedPrev.has(e.id + "|" + dateToStr(dt))) break;
           n++;
         }
-        return n;
-      };
-      dates.forEach((d) => {
+        initStreak[e.id] = n;
+      });
+    }
+    /* 試行モード: 厳格（最大4連勤）中心に、重みとランダム幅を変えて多様な解を探す。
+       mode4 のみ5連勤を許す（厳格モードで穴・管理者・リフトが埋まらない場合の保険）。 */
+    const TRIAL_MODES = [
+      { strict: true,  jitter: 3,  noise: 0, mgrW: 100, streakW: 40 },
+      { strict: true,  jitter: 6,  noise: 2, mgrW: 100, streakW: 25 },
+      { strict: true,  jitter: 10, noise: 5, mgrW: 50,  streakW: 15 },
+      { strict: true,  jitter: 2,  noise: 1, mgrW: 200, streakW: 60 },
+      { strict: false, jitter: 3,  noise: 0, mgrW: 100, streakW: 40 },
+      { strict: true,  jitter: 15, noise: 8, mgrW: 30,  streakW: 10 },
+    ];
+    function buildTrial(seed){
+      let s32 = (seed * 2654435761) >>> 0;
+      const rand = () => { s32 = (s32 * 1664525 + 1013904223) >>> 0; return s32 / 4294967296; };
+      const mode = TRIAL_MODES[seed % TRIAL_MODES.length];
+      const maxStreak = mode.strict ? 4 : 5; // streak は「前日までの連続勤務日数」
+      const jitter = {};
+      regulars.forEach((e) => { jitter[e.id] = seed === 0 ? 0 : rand() * mode.jitter; });
+      const wc = Object.assign({}, baseWeekCounts);
+      const cnt = {};
+      const streak = {};
+      regulars.forEach((e) => { cnt[e.id] = 0; streak[e.id] = initStreak[e.id] || 0; });
+      const out = [];
+      let holes = 0, liftMiss = 0, mgrMiss = 0, streak5 = 0, streak4 = 0;
+      dates.forEach((d, di) => {
         const usedToday = new Set();
-        const wk = mondayOf(d);
-        let liftCovered = false;
-        const candsOf = (r) => regulars.filter((e) =>
-          canDriveMode(e.id, r.id, d) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id)
+        const wk = mondays[di];
+        let liftCovered = false, unkanCovered = false, seibiCovered = false;
+        const avail = (e) => !usedToday.has(e.id)
           && (wc[e.id + "|" + wk] || 0) < 5
-          && streakBefore(e.id, d) < 5
-          && (caps[e.id] == null || cnt[e.id] < caps[e.id]));
-        const order = effectiveRoutes(d).slice().sort((a, b) =>
-          (candsOf(a).length + (seed === 0 ? 0 : rand() * 0.5))
-          - (candsOf(b).length + (seed === 0 ? 0 : rand() * 0.5)));
-        order.forEach((r) => {
-          const cands = candsOf(r);
+          && streak[e.id] < maxStreak
+          && (caps[e.id] == null || cnt[e.id] < caps[e.id]);
+        const order = eligByDate[di].slice().sort((a, b) =>
+          (a.emps.filter(avail).length + rand() * 1.5)
+          - (b.emps.filter(avail).length + rand() * 1.5));
+        order.forEach((entry) => {
+          const r = entry.route;
+          const cands = entry.emps.filter(avail);
           if (!cands.length){ holes++; return; }
           const liftTarget = LIFT_TARGET_ROUTES.indexOf(r.id) >= 0;
-          cands.sort((a, b) => {
-            if (liftTarget && !liftCovered){
-              const la = isLiftHolder(a.id) ? 0 : 1, lb = isLiftHolder(b.id) ? 0 : 1;
-              if (la !== lb) return la - lb;
-            }
-            const sa = streakBefore(a.id, d) >= 4 ? 1 : 0;
-            const sb2 = streakBefore(b.id, d) >= 4 ? 1 : 0;
-            if (sa !== sb2) return sa - sb2;
-            if (caps[a.id] != null && caps[b.id] != null){
-              return (((caps[b.id] - cnt[b.id]) + jitter[b.id])
-                - ((caps[a.id] - cnt[a.id]) + jitter[a.id])) || (a.id - b.id);
-            }
-            return (cnt[a.id] - cnt[b.id]) || (a.id - b.id);
+          /* スコア方式: リフト・管理者の穴埋めを最優先し、連勤が長い人ほど
+             大きく減点する（4連勤目に入る人は後回し、5連勤目になる人は
+             厳格モードでは候補から外れる）。公休設定までの残り日数が多い人を
+             優先して、休みが特定の人に偏らないようにする。 */
+          let pick = null, bestScore = -Infinity;
+          cands.forEach((e) => {
+            let score = 0;
+            if (liftTarget && !liftCovered && liftFlag[e.id]) score += 100;
+            /* 運行管理・整備管理は管理者か補助者が1人でも出勤していれば穴にならない */
+            if (!unkanCovered && unkanFlag[e.id]) score += mode.mgrW;
+            if (!seibiCovered && seibiFlag[e.id]) score += mode.mgrW;
+            score -= mode.streakW * streak[e.id] * streak[e.id] / 4;
+            if (streak[e.id] >= 4) score -= 200;
+            const remain = (caps[e.id] == null ? dates.length : caps[e.id]) - cnt[e.id];
+            score += 3 * (remain + jitter[e.id]);
+            score += rand() * mode.noise;
+            if (score > bestScore){ bestScore = score; pick = e; }
           });
-          const pick = cands[0];
-          const stNow = streakBefore(pick.id, d) + 1;
+          const stNow = streak[pick.id] + 1;
           if (stNow === 5) streak5++;
           else if (stNow === 4) streak4++;
-          worked[pick.id].add(d);
           usedToday.add(pick.id);
           cnt[pick.id]++;
           const pwk = pick.id + "|" + wk;
           wc[pwk] = (wc[pwk] || 0) + 1;
-          if (liftTarget && isLiftHolder(pick.id)) liftCovered = true;
+          if (liftTarget && liftFlag[pick.id]) liftCovered = true;
+          if (unkanFlag[pick.id]) unkanCovered = true;
+          if (seibiFlag[pick.id]) seibiCovered = true;
           out.push({
             period_start: ps, date: d, route_id: r.id, employee_id: pick.id,
             end_time: shortTime(r.end_max), end_time_manual: false,
           });
         });
-        usedByDate[d] = usedToday;
+        regulars.forEach((e) => { streak[e.id] = usedToday.has(e.id) ? streak[e.id] + 1 : 0; });
         if (!liftCovered) liftMiss++;
-        /* 運行管理・整備管理は管理者か補助者が1人でも出勤していれば穴にならない。
-           希望休でない管理者を出勤させる組み合わせを優先する。 */
-        const duty = [...usedToday];
-        if (!duty.some((id) => inUnkanPool(id)) || !duty.some((id) => inSeibiPool(id))) mgrMiss++;
+        if (!unkanCovered || !seibiCovered) mgrMiss++;
       });
       /* フリーは12月限定のため入れない。公休（希望休含む）が設定より
          増える分は全員に均等に寄せ、特定の人だけ休みが増えないようにする。 */
@@ -2742,7 +2772,7 @@ async function runAutoCreate(){
       return { rows: out, holes: holes, liftMiss: liftMiss, mgrMiss: mgrMiss, streak5: streak5, streak4: streak4, capDev: capDev, maxDev: maxDev, sqDev: sqDev, counts: cnt };
     }
     let best = null;
-    for (let seed = 0; seed < 10000; seed++){
+    for (let seed = 0; seed < 20000; seed++){
       const t = buildTrial(seed);
       if (!best || t.holes < best.holes
         || (t.holes === best.holes && t.mgrMiss < best.mgrMiss)
@@ -2752,7 +2782,8 @@ async function runAutoCreate(){
         || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.streak5 === best.streak5 && t.streak4 === best.streak4 && t.maxDev < best.maxDev)
         || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.streak5 === best.streak5 && t.streak4 === best.streak4 && t.maxDev === best.maxDev && t.sqDev < best.sqDev)){
         best = t;
-        if (best.holes === 0 && best.mgrMiss === 0 && best.liftMiss === 0 && best.streak5 === 0 && best.maxDev <= 1) break;
+        if (best.holes === 0 && best.mgrMiss === 0 && best.liftMiss === 0 && best.streak5 === 0
+          && (best.maxDev <= 1 || (best.streak4 === 0 && best.maxDev <= 2))) break;
       }
     }
     const rows = best.rows;
