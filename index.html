@@ -2639,42 +2639,76 @@ async function runAutoCreate(){
     regulars.forEach((e) => { counts[e.id] = 0; });
     const caps = {};
     regulars.forEach((e) => { caps[e.id] = koukyuWorkCap(ps, e.id, dates.length); });
-    const weekCounts = weekDayCounts(ps);
-    const rows = [];
-    dates.forEach((d) => {
-      const usedToday = new Set();
-      const wk = mondayOf(d);
-      let liftCovered = false;
-      state.routes.forEach((r) => {
-        const cands = regulars.filter((e) =>
+    const baseWeekCounts = weekDayCounts(ps);
+    const workRoutes = state.routes.filter((r) => !isSpecialRoute(r));
+    /* 7稼働をきっちり埋めるため、担当できる人が少ないコースから先に埋める方式で
+       複数回試行し、穴が最も少ない（同数なら公休設定との差が小さい）結果を採用する。
+       木頭のように担当者が限られるコースを後回しにすると穴が増えるため。 */
+    function buildTrial(seed){
+      let s32 = seed >>> 0;
+      const rand = () => { s32 = (s32 * 1664525 + 1013904223) >>> 0; return s32 / 4294967296; };
+      const jitter = {};
+      regulars.forEach((e) => { jitter[e.id] = seed === 0 ? 0 : rand() * 3; });
+      const wc = Object.assign({}, baseWeekCounts);
+      const cnt = {};
+      regulars.forEach((e) => { cnt[e.id] = 0; });
+      const out = [];
+      let holes = 0, liftMiss = 0;
+      dates.forEach((d) => {
+        const usedToday = new Set();
+        const wk = mondayOf(d);
+        let liftCovered = false;
+        const candsOf = (r) => regulars.filter((e) =>
           canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id)
-          && (weekCounts[e.id + "|" + wk] || 0) < 5
-          && (caps[e.id] == null || counts[e.id] < caps[e.id]));
-        if (!cands.length) return; // 埋まらない路線は未配置のまま
-        const liftTarget = LIFT_TARGET_ROUTES.indexOf(r.id) >= 0;
-        cands.sort((a, b) => {
-          if (liftTarget && !liftCovered){
-            const la = isLiftHolder(a.id) ? 0 : 1, lb = isLiftHolder(b.id) ? 0 : 1;
-            if (la !== lb) return la - lb;
-          }
-          // 公休数の設定がある期間は「設定まであと何日出勤が必要か」が多い人を優先し、全員の公休を設定に寄せる
-          if (caps[a.id] != null && caps[b.id] != null){
-            return ((caps[b.id] - counts[b.id]) - (caps[a.id] - counts[a.id])) || (a.id - b.id);
-          }
-          return (counts[a.id] - counts[b.id]) || (a.id - b.id);
+          && (wc[e.id + "|" + wk] || 0) < 5
+          && (caps[e.id] == null || cnt[e.id] < caps[e.id]));
+        const order = workRoutes.slice().sort((a, b) =>
+          (candsOf(a).length + (seed === 0 ? 0 : rand() * 0.5))
+          - (candsOf(b).length + (seed === 0 ? 0 : rand() * 0.5)));
+        order.forEach((r) => {
+          const cands = candsOf(r);
+          if (!cands.length){ holes++; return; }
+          const liftTarget = LIFT_TARGET_ROUTES.indexOf(r.id) >= 0;
+          cands.sort((a, b) => {
+            if (liftTarget && !liftCovered){
+              const la = isLiftHolder(a.id) ? 0 : 1, lb = isLiftHolder(b.id) ? 0 : 1;
+              if (la !== lb) return la - lb;
+            }
+            if (caps[a.id] != null && caps[b.id] != null){
+              return (((caps[b.id] - cnt[b.id]) + jitter[b.id])
+                - ((caps[a.id] - cnt[a.id]) + jitter[a.id])) || (a.id - b.id);
+            }
+            return (cnt[a.id] - cnt[b.id]) || (a.id - b.id);
+          });
+          const pick = cands[0];
+          usedToday.add(pick.id);
+          cnt[pick.id]++;
+          const pwk = pick.id + "|" + wk;
+          wc[pwk] = (wc[pwk] || 0) + 1;
+          if (liftTarget && isLiftHolder(pick.id)) liftCovered = true;
+          out.push({
+            period_start: ps, date: d, route_id: r.id, employee_id: pick.id,
+            end_time: shortTime(r.end_max), end_time_manual: false,
+          });
         });
-        const pick = cands[0];
-        usedToday.add(pick.id);
-        counts[pick.id]++;
-        const pwk = pick.id + "|" + wk;
-        weekCounts[pwk] = (weekCounts[pwk] || 0) + 1;
-        if (liftTarget && isLiftHolder(pick.id)) liftCovered = true;
-        rows.push({
-          period_start: ps, date: d, route_id: r.id, employee_id: pick.id,
-          end_time: shortTime(r.end_max), end_time_manual: false,
-        });
+        if (!liftCovered) liftMiss++;
       });
-    });
+      let capDev = 0;
+      regulars.forEach((e) => { if (caps[e.id] != null) capDev += Math.abs(caps[e.id] - cnt[e.id]); });
+      return { rows: out, holes: holes, liftMiss: liftMiss, capDev: capDev, counts: cnt };
+    }
+    let best = null;
+    for (let seed = 0; seed < 400; seed++){
+      const t = buildTrial(seed);
+      if (!best || t.holes < best.holes
+        || (t.holes === best.holes && t.liftMiss < best.liftMiss)
+        || (t.holes === best.holes && t.liftMiss === best.liftMiss && t.capDev < best.capDev)){
+        best = t;
+        if (best.holes === 0 && best.liftMiss === 0 && seed >= 60) break;
+      }
+    }
+    const rows = best.rows;
+    regulars.forEach((e) => { counts[e.id] = best.counts[e.id] || 0; });
     applyEndTimeRules(rows, ps);
     const { error: delErr } = await sb.from("assignments").delete().eq("period_start", ps);
     if (delErr) throw delErr;
