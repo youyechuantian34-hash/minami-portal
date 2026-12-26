@@ -2733,7 +2733,37 @@ async function runAutoCreate(){
     let filled = 0;
     try { filled = await offerSupportFill(ps); }
     catch (e) { showErr("応援者の配置に失敗しました：" + (e.message || e)); }
-    // 年休は自動で追加しない（公休数だけで作成し、年休は手動で追加する）
+    /* 公休（希望休含む）が設定を超えた分は年休にする（後で本人が修正する前提）。
+       設定の10日を超えないようにするための措置。 */
+    let nenkyuConverted = 0;
+    {
+      const kt0 = state.planKoukyu ? state.planKoukyu[ps] : null;
+      if (kt0 != null){
+        const insertRows = [];
+        regulars.forEach((e) => {
+          const st = periodStats(e.id, ps);
+          const excess = (st.koukyu + st.kibou) - kt0;
+          if (excess <= 0) return;
+          const busy = new Set(state.allAssignments
+            .filter((a) => a.period_start === ps && a.employee_id === e.id).map((a) => a.date));
+          const offDays = new Set(state.allOffs
+            .filter((o) => o.employee_id === e.id && periodStartOf(o.date) === ps).map((o) => o.date));
+          const freeDays = dates.filter((d) => !busy.has(d) && !offDays.has(d));
+          // 期間内に均等に散らして年休にする
+          for (let i = 0; i < excess && i < freeDays.length; i++){
+            const idx = Math.floor((i + 0.5) * freeDays.length / excess);
+            insertRows.push({ employee_id: e.id, date: freeDays[idx], kind: "nenkyu" });
+          }
+        });
+        if (insertRows.length){
+          const { error: nErr } = await sb.from("off_requests").insert(insertRows);
+          if (nErr) throw nErr;
+          nenkyuConverted = insertRows.length;
+          await loadRosterData();
+          renderRoster();
+        }
+      }
+    }
     let koukyuMsg = "";
     const kt = state.planKoukyu ? state.planKoukyu[ps] : null;
     if (kt != null){
@@ -2753,7 +2783,9 @@ async function runAutoCreate(){
       (filled > 0
         ? "自動作成が終わりました。応援者 " + filled + " 件を配置しました。未配置が残っていないか「チェック」で確認できます。"
         : "自動作成が終わりました。未配置が残っていないか「チェック」で確認できます。")
-      + koukyuMsg + "\n年休は自動で追加していません。必要な分は手動で追加してください。",
+      + koukyuMsg + (nenkyuConverted > 0
+        ? "\n公休が設定を超えた分 " + nenkyuConverted + " 日を年休にしました。後で修正してください。"
+        : ""),
       [{ key: "ok", label: "OK", cls: "primary" }]);
   } catch (err) {
     showErr("自動作成に失敗しました：" + (err.message || err));
@@ -2828,83 +2860,13 @@ function openCheck(){
       issues.push({ date: d, routeId: null, label: dayLabel + " 整備管理", text: "整備管理者が不在です", sug: null, sugName: null, note: "内勤者や上長を当てる日です" });
     }
   });
-  // 週（月〜日）6日以上＝1日8時間計算で週40時間超のチェック（期間またぎの週は前後の勤務も数える）
-  {
-    const wkMap = {};
-    const wkSeen = new Set();
-    state.allAssignments.forEach((a) => {
-      const k = a.employee_id + "|" + a.date;
-      if (wkSeen.has(k)) return;
-      wkSeen.add(k);
-      const wk = a.employee_id + "|" + mondayOf(a.date);
-      (wkMap[wk] = wkMap[wk] || []).push(a.date);
-    });
-    const periodMondays = new Set(dates.map((d) => mondayOf(d)));
-    Object.keys(wkMap).sort().forEach((wk) => {
-      const days = wkMap[wk];
-      if (days.length <= 5) return;
-      const mon = wk.split("|")[1];
-      if (!periodMondays.has(mon)) return;
-      const e = empById(Number(wk.split("|")[0]));
-      const mp = parseDateStr(mon);
-      const sunDt = new Date(mp.y, mp.m - 1, mp.d + 6);
-      const sunStr = sunDt.getFullYear() + "-" + pad2(sunDt.getMonth() + 1) + "-" + pad2(sunDt.getDate());
-      const sp = parseDateStr(sunStr);
-      issues.push({
-        date: mon, routeId: null,
-        label: mp.m + "/" + mp.d + "（月）〜" + sp.m + "/" + sp.d + "（日） 週40時間",
-        text: (e ? e.name : "?") + " さんはこの週 " + days.length + " 日勤務です（1日8時間で計算すると週40時間を超えます）",
-        sug: null, sugName: null, note: "週の上限は5日までです。どれか1日を休みにしてください",
-      });
-    });
-  }
-  // 公休数の設定がある期間：○公休＋◎希望休の合計が設定と違う人を挙げる
-  {
-    const targetK = state.planKoukyu ? state.planKoukyu[ps] : null;
-    if (targetK != null){
-      state.employees.filter((e) => !e.is_support).forEach((e) => {
-        const st = periodStats(e.id, ps);
-        const totalKoukyu = st.koukyu + st.kibou;
-        if (totalKoukyu !== targetK){
-          issues.push({
-            date: ps, routeId: null,
-            label: "公休数",
-            text: e.name + " さんの公休は希望休を含めて " + totalKoukyu + " 日です（○公休 " + st.koukyu + " 日＋◎希望休 " + st.kibou + " 日／設定は " + targetK + " 日）",
-            sug: null, sugName: null,
-            note: totalKoukyu < targetK ? "休みが設定より少ないです" : "休みが設定より多いです",
-          });
-        }
-      });
-    }
-  }
-  // 計画時間を超えている人：年休を何日追加すれば計画に収まるかを指摘する（追加は手動）
-  {
-    const plan = state.plans[ps];
-    if (plan != null){
-      state.employees.filter((e) => !e.is_support && !isOffice(e)).forEach((e) => {
-        const st = periodStats(e.id, ps);
-        if (st.work > plan && st.shukkin > 0){
-          const excess = st.work - plan;
-          const avgDay = st.work / st.shukkin;
-          const needDays = Math.ceil(excess / avgDay);
-          issues.push({
-            date: ps, routeId: null,
-            label: "計画時間",
-            text: e.name + " さんの労働時間は " + fmtHM(st.work) + " で、計画 " + fmtHM(plan) + " を " + fmtHM(excess) + " 超えています。年休を " + needDays + " 日追加すると計画に収まる見込みです",
-            sug: null, sugName: null,
-            note: "1日平均 " + fmtHM(Math.round(avgDay)) + " で計算した目安です。年休の追加は手動でお願いします",
-          });
-        }
-      });
-    }
-  }
   let html = "<h3>チェック結果</h3>";
   if (!issues.length){
     html += '<p class="note">問題は見つかりませんでした。</p>';
   } else {
     html += '<p class="note">' + issues.length + " 件の問題が見つかりました。項目をタップすると勤務表のその日付に飛びます。</p>";
     issues.forEach((it) => {
-      const tappable = it.date && it.label !== "公休数" && it.label !== "計画時間";
+      const tappable = !!it.date;
       html += '<div class="issue"' + (tappable ? ' data-goto="' + it.date + '" style="cursor:pointer;"' : "") + '><div class="ttl2">' + esc(it.label) + "</div><div>" + esc(it.text) + "</div>"
         + (it.sugName
           ? '<div class="sg">提案：' + esc(it.sugName) + ' さんなら入れます</div>'
