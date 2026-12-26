@@ -2809,13 +2809,34 @@ function openCheck(){
       });
     }
   }
+  // 計画時間を超えている人：年休を何日追加すれば計画に収まるかを指摘する（追加は手動）
+  {
+    const plan = state.plans[ps];
+    if (plan != null){
+      state.employees.filter((e) => !e.is_support && !isOffice(e)).forEach((e) => {
+        const st = periodStats(e.id, ps);
+        if (st.work > plan && st.shukkin > 0){
+          const excess = st.work - plan;
+          const avgDay = st.work / st.shukkin;
+          const needDays = Math.ceil(excess / avgDay);
+          issues.push({
+            date: ps, routeId: null,
+            label: "計画時間",
+            text: e.name + " さんの労働時間は " + fmtHM(st.work) + " で、計画 " + fmtHM(plan) + " を " + fmtHM(excess) + " 超えています。年休を " + needDays + " 日追加すると計画に収まる見込みです",
+            sug: null, sugName: null,
+            note: "1日平均 " + fmtHM(Math.round(avgDay)) + " で計算した目安です。年休の追加は手動でお願いします",
+          });
+        }
+      });
+    }
+  }
   let html = "<h3>チェック結果</h3>";
   if (!issues.length){
     html += '<p class="note">問題は見つかりませんでした。</p>';
   } else {
     html += '<p class="note">' + issues.length + " 件の問題が見つかりました。項目をタップすると勤務表のその日付に飛びます。</p>";
     issues.forEach((it) => {
-      const tappable = it.date && it.label !== "公休数";
+      const tappable = it.date && it.label !== "公休数" && it.label !== "計画時間";
       html += '<div class="issue"' + (tappable ? ' data-goto="' + it.date + '" style="cursor:pointer;"' : "") + '><div class="ttl2">' + esc(it.label) + "</div><div>" + esc(it.text) + "</div>"
         + (it.sugName
           ? '<div class="sg">提案：' + esc(it.sugName) + ' さんなら入れます</div>'
