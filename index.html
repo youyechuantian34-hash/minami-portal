@@ -2421,6 +2421,17 @@ async function saveDraft(){
   btn.disabled = true; btn.textContent = "保存中…";
   try {
     await saveVersion(ps);
+    /* 保存したら、もう一方の管理者へ通知（確定前でも分かるように） */
+    fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        room: "roster", authorId: state.user.id,
+        authorName: state.user.name,
+        body: "勤務表（" + label + "）を作りかけ保存しました。確認してください。",
+        adminOnly: true,
+      }),
+    }).catch(() => {});
     await showChoiceDialog(
       "作りかけの勤務表（" + label + "）を保存しました。\n続きを作って大丈夫です。保存した時点に戻したい時は「前に戻る」から選んでください（保存は新しい順に最大5件まで）。",
       [{ key: "ok", label: "OK", cls: "primary" }]);
