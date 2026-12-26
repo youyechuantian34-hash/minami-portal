@@ -4192,15 +4192,17 @@ function showLocalEvents(d){
   if (!evs.length) return;
   const p = parseDateStr(d);
   const parts = evs.map((e) => {
-    let t = "🎪 " + e[1] + "\n" + e[3] + (e[4] ? "・" + e[4] : "");
-    t += "\n日付：" + e[5] + (e[6] ? "" : "（2027年の日付は未確定です。表示日は目安です）");
-    if (e[7]) t += "\n時間：" + e[7];
-    if (e[8]) t += "\n" + e[8];
-    if (e[9]) t += "\n出典：" + e[9];
+    let t = '<p style="margin:4px 0 6px; font-weight:600; white-space:pre-line;">🎪 ' + esc(e[1]) + "\n" + esc(e[3] + (e[4] ? "・" + e[4] : ""));
+    t += "\n日付：" + esc(e[5] + (e[6] ? "" : "（2027年の日付は未確定です。表示日は目安です）"));
+    if (e[7]) t += "\n時間：" + esc(e[7]);
+    if (e[8]) t += "\n" + esc(e[8]);
+    t += "</p>";
+    if (e[9]) t += '<p style="margin:2px 0 10px; font-size:13px; word-break:break-all;">出典：<a href="' + esc(e[9]) + '" target="_blank" rel="noopener" style="color:#7dd3fc;">出典ページを開く</a><br><span style="color:#94a3b8; font-size:11px;">' + esc(e[9]) + "</span></p>";
     return t;
   });
-  showChoiceDialog(p.y + "年" + p.m + "月" + p.d + "日（" + weekdayJa(d) + "）のイベント\n\n" + parts.join("\n\n"),
-    [{ key: "ok", label: "閉じる", cls: "primary" }]);
+  openModal('<p style="margin:4px 0 10px; font-weight:700;">' + p.y + "年" + p.m + "月" + p.d + "日（" + weekdayJa(d) + "）のイベント</p>"
+    + parts.join("")
+    + '<button class="primary" style="margin-top:8px;" onclick="closeModal()">閉じる</button>');
 }
 function renderCalendar(){
   const ps = calState.periodStart;
