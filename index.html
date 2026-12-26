@@ -1178,6 +1178,13 @@ async function loadRosterData(){
   if (asg.error) throw asg.error;
   if (off.error) throw off.error;
   state.allAssignments = asg.data; state.allOffs = off.data;
+  state.courseModes = {};
+  try {
+    const cm = await sb.from("chat_messages").select("*").eq("room", "course-mode");
+    if (!cm.error) (cm.data || []).forEach((r) => {
+      try { const j = JSON.parse(r.body); if (j && j.date) state.courseModes[j.date] = { muki: !!j.muki, kitouAioi: !!j.kitouAioi, msgId: r.id }; } catch (e) {}
+    });
+  } catch (e) { /* コース統合設定が読めない間は通常7コースとして扱う */ }
   state.summaryOverrides = {};
   try {
     const ov = await sb.from("period_summary_overrides").select("*");
@@ -1189,6 +1196,29 @@ function fmtDayDiff(v){ return v > 0 ? "+" + v : String(v).replace("-", "\u2212"
 function assignmentAt(date, routeId){ return state.allAssignments.find((a) => a.date === date && a.route_id === routeId) || null; }
 function assignmentOf(empId, date){ return state.allAssignments.find((a) => a.employee_id === empId && a.date === date) || null; }
 function offAt(empId, date){ return state.allOffs.find((o) => o.employee_id === empId && o.date === date) || null; }
+/* コース統合設定（日付タップで自動作成前に設定する）
+   牟岐1: 牟岐西+牟岐東を統合して「牟岐」6コース。担当は牟岐西・牟岐東の両方を担当できる人。
+   木頭相生: 木沢を抜いて6コース。木頭は木頭+木沢、相生は木沢+相生の両方を担当できる人。 */
+function courseMode(date){ return (state.courseModes && state.courseModes[date]) || { muki: false, kitouAioi: false }; }
+function effectiveRoutes(date){
+  const m = courseMode(date);
+  return state.routes.filter((r) => !isSpecialRoute(r)
+    && !(m.muki && r.id === 5)
+    && !(m.kitouAioi && r.id === 1));
+}
+function routeDisplayName(r, date){
+  if (!r) return "?";
+  if (courseMode(date).muki && r.id === 4) return "牟岐";
+  return r.name;
+}
+function canDriveMode(empId, routeId, date){
+  if (!canDrive(empId, routeId)) return false;
+  const m = courseMode(date);
+  if (m.muki && routeId === 4) return canDrive(empId, 5);
+  if (m.kitouAioi && routeId === 7) return canDrive(empId, 1);
+  if (m.kitouAioi && routeId === 2) return canDrive(empId, 1);
+  return true;
+}
 
 /* ========= 画面遷移 ========= */
 const SCREENS = ["scrLogin", "scrHome", "scrMyRoster", "scrShipper", "scrSoon", "scrMembers", "scrRoster", "scrChat", "scrQa", "scrPrint"];
@@ -1584,13 +1614,13 @@ function isLiftHolder(empId){ return hasQual(empId, "lift"); }
 function inUnkanPool(empId){ return hasQual(empId, "unkan") || hasQual(empId, "unkan_holder"); }
 function inSeibiPool(empId){ return hasQual(empId, "seibi") || hasQual(empId, "seibi_holder"); }
 function unfilledRoutes(date){
-  return state.routes.filter((r) => !isSpecialRoute(r) && !assignmentAt(date, r.id));
+  return effectiveRoutes(date).filter((r) => !assignmentAt(date, r.id));
 }
 function renderRoster(){
   setupPeriodSelector();
   $("adminControls").classList.toggle("hidden", !(state.user && state.user.is_admin));
   $("rosterHint").textContent = state.user && state.user.is_admin
-    ? "セルをタップすると変更できます。日付をタップするとその日の編集ができます。"
+    ? "セルをタップすると変更できます。日付をタップするとコース統合（牟岐1・木頭相生）を設定できます。"
     : "閲覧のみ（編集は管理者だけです）";
   renderPersonAxis();
   renderSummary();
@@ -1606,6 +1636,8 @@ function dayHeadCells(dates){
     const dayCls = (wd === 0 || HOLIDAYS.has(d)) ? "sunhol" : (wd === 6 ? "wknd" : "");
     th += '<th data-date="' + d + '" class="day-head' + (unfilled ? " has-unfilled" : "") + (d === todayStr ? " today-col" : "") + '">'
       + '<span class="' + dayCls + '">' + p.m + "/" + p.d + "（" + weekdayJa(d) + "）</span>"
+      + (courseMode(d).muki ? '<span style="display:block;font-size:10px;color:#ffd21f;">牟岐1</span>' : "")
+      + (courseMode(d).kitouAioi ? '<span style="display:block;font-size:10px;color:#ffd21f;">木頭相生</span>' : "")
       + "</th>";
   });
   return th;
@@ -1629,7 +1661,7 @@ function renderPersonAxis(){
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
-        inner = '<span class="rt">' + esc(r ? r.name : "?") + '</span><span class="tm">8:00〜' + esc(et) + "</span>"
+        inner = '<span class="rt">' + esc(routeDisplayName(r, d)) + '</span><span class="tm">8:00〜' + esc(et) + "</span>"
           + (asg.end_time_manual ? '<span class="mn">手動</span>' : "");
       } else { cls += " off"; inner = "○"; }
       if (d === todayStr) cls += " today-col";
@@ -1675,7 +1707,7 @@ function bindRosterCells(){
   });
   document.querySelectorAll("#rosterArea th.day-head").forEach((th) => {
     th.style.cursor = "pointer";
-    th.addEventListener("click", () => openDayEditor(th.dataset.date));
+    th.addEventListener("click", () => openCourseMode(th.dataset.date));
   });
 }
 
@@ -1829,7 +1861,7 @@ function renderFsView(){
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
-        const nm = r ? r.name : "?";
+        const nm = routeDisplayName(r, d);
         html += '<td><div class="cn' + (nm.length >= 4 ? " long" : "") + '">' + esc(nm) + '</div><div class="tm">800-' + et.replace(":", "") + "</div></td>";
       } else html += '<td class="off">○</td>';
     });
@@ -1910,7 +1942,7 @@ function renderPrintArea(){
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
-        const nm = r ? r.name : "?";
+        const nm = routeDisplayName(r, d);
         html += '<td class="' + wk.trim() + '"><span class="cn' + (nm.length >= 4 ? " long" : "") + '">' + esc(nm)
           + '</span><span class="tm">800-' + et.replace(":", "") + "</span></td>";
       } else html += '<td class="' + wk.trim() + '"><span class="off">○</span></td>';
@@ -2016,7 +2048,7 @@ function currentStateText(empId, date){
   const asg = assignmentOf(empId, date);
   if (asg){
     const r = routeById(asg.route_id);
-    return (r ? r.name : "?") + "（退勤 " + (asg.end_time ? shortTime(asg.end_time) : "—") + (asg.end_time_manual ? "・手動" : "") + "）";
+    return routeDisplayName(r, date) + "（退勤 " + (asg.end_time ? shortTime(asg.end_time) : "—") + (asg.end_time_manual ? "・手動" : "") + "）";
   }
   return "公休（○）";
 }
@@ -2033,8 +2065,9 @@ function openCellEditor(empId, date){
   let opts = "";
   state.routes.forEach((r) => {
     if (isSpecialRoute(r) && parseDateStr(date).m !== 12 && !assignmentAt(date, r.id)) return; // フリー・フリー2は12月だけ表示。添乗は配置のある日だけ表示
-    const ok = canDrive(empId, r.id);
-    opts += '<button class="opt" data-route="' + r.id + '">' + esc(r.name) + (ok ? "" : ' <span class="w">⚠担当外</span>') + "</button>";
+    if (!isSpecialRoute(r) && !effectiveRoutes(date).some((x) => x.id === r.id) && !(asg && asg.route_id === r.id)) return;
+    const ok = canDriveMode(empId, r.id, date);
+    opts += '<button class="opt" data-route="' + r.id + '">' + esc(routeDisplayName(r, date)) + (ok ? "" : ' <span class="w">⚠担当外</span>') + "</button>";
   });
   opts += '<button class="opt" data-off="koukyu">公休</button>';
   opts += '<button class="opt" data-off="kibou">希望休</button>';
@@ -2234,103 +2267,60 @@ async function saveCellEdit(){
 }
 
 /* ========= 日タップ編集 ========= */
-let dayEditing = null;
-function openDayEditor(date){
+function openCourseMode(date){
   const p = parseDateStr(date);
-  dayEditing = { date: date };
-  let rows = "";
-  state.routes.forEach((r) => {
-    if (isSpecialRoute(r) && parseDateStr(date).m !== 12 && !assignmentAt(date, r.id)) return; // フリー・フリー2は12月だけ表示。添乗は配置のある日だけ表示
-    const asg = assignmentAt(date, r.id);
-    const capable = state.employees.filter((e) => canDrive(e.id, r.id));
-    const others = state.employees.filter((e) => !canDrive(e.id, r.id) && !isOffice(e));
-    let opts = '<option value="">未配置</option>';
-    capable.forEach((e) => { opts += '<option value="' + e.id + '"' + (asg && asg.employee_id === e.id ? " selected" : "") + ">" + esc(displayName(e)) + "</option>"; });
-    others.forEach((e) => { opts += '<option value="' + e.id + '"' + (asg && asg.employee_id === e.id ? " selected" : "") + ">⚠ " + esc(displayName(e)) + "</option>"; });
-    rows += '<div class="day-route"><div class="rn">' + esc(r.name)
-      + ' <span class="note">' + shortTime(r.end_min) + "〜" + shortTime(r.end_max) + "</span></div>"
-      + '<div class="row" style="margin:0;"><select data-route="' + r.id + '">' + opts + "</select>"
-      + '<input type="time" data-time="' + r.id + '" value="' + (asg && asg.end_time ? shortTime(asg.end_time) : shortTime(r.end_max)) + '"></div></div>';
-  });
-  const offs = state.allOffs.filter((o) => o.date === date);
-  let offHtml = "";
-  if (offs.length){
-    offHtml = '<h4 style="margin:14px 0 4px;">この日の希望休・年休・空白</h4>';
-    offs.forEach((o) => {
-      const e = empById(o.employee_id);
-      offHtml += '<div class="off-row"><span>' + esc(e ? displayName(e) : "?") + "：" + (o.kind === "kibou" ? "希望休" : (o.kind === "blank" ? "空白（無し）" : "年休"))
-        + '</span><button class="mini" data-deloff="' + o.id + '">解除</button></div>';
-    });
-  }
+  const cur = courseMode(date);
+  let sel = { muki: !!cur.muki, kitouAioi: !!cur.kitouAioi };
   openModal(
-    "<h3>その日の編集　" + p.m + "/" + p.d + "（" + weekdayJa(date) + "）</h3>"
-    + rows + offHtml
-    + '<p class="note" id="dayMsg"></p>'
-    + '<button class="primary" id="daySave">保存する</button>'
-    + '<button class="ghost" id="dayCancel" style="margin-top:8px;">キャンセル</button>'
+    "<h3>コース統合の設定　" + p.m + "/" + p.d + "（" + weekdayJa(date) + "）</h3>"
+    + '<p class="note">自動作成の前に設定してください。タップで切り替わります。</p>'
+    + '<div class="opt-grid">'
+    + '<button class="opt" id="cmMuki">牟岐1（牟岐西＋牟岐東→牟岐・6コース）</button>'
+    + '<button class="opt" id="cmKitou">木頭相生（木沢を抜く・6コース）</button>'
+    + "</div>"
+    + '<p class="note">牟岐は牟岐西・牟岐東の両方を担当できる人、木頭は木頭・木沢の両方、相生は木沢・相生の両方を担当できる人が入ります。両方選ぶと5コースになります。</p>'
+    + '<p class="note" id="cmMsg"></p>'
+    + '<button class="primary" id="cmSave">保存する</button>'
+    + '<button class="ghost" id="cmCancel" style="margin-top:8px;">キャンセル</button>'
   );
-  $("dayCancel").addEventListener("click", closeModal);
-  document.querySelectorAll("#modalRoot [data-deloff]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const undoSnap = captureDayState(date, date + " の希望休・年休・空白の解除");
-      try {
-        const { error } = await sb.from("off_requests").delete().eq("id", Number(b.dataset.deloff));
-        if (error) throw error;
-        pushUndo(undoSnap);
-        await loadRosterData();
-        renderRoster();
-        openDayEditor(date);
-      } catch (err) { showErr("解除に失敗しました：" + (err.message || err)); }
-    });
-  });
-  $("daySave").addEventListener("click", saveDayEdit);
-}
-async function saveDayEdit(){
-  if (!dayEditing) return;
-  const date = dayEditing.date;
-  const btn = $("daySave");
-  const picks = [];
-  const seen = {};
-  let dupName = null;
-  document.querySelectorAll("#modalRoot select[data-route]").forEach((sel) => {
-    const routeId = Number(sel.dataset.route);
-    const empId = sel.value ? Number(sel.value) : null;
-    const timeEl = document.querySelector('#modalRoot input[data-time="' + routeId + '"]');
-    if (empId){
-      if (seen[empId]) dupName = (empById(empId) || {}).name || "";
-      seen[empId] = true;
-      picks.push({ routeId: routeId, empId: empId, time: timeEl.value });
+  const refresh = () => {
+    $("cmMuki").classList.toggle("sel", sel.muki);
+    $("cmKitou").classList.toggle("sel", sel.kitouAioi);
+  };
+  $("cmMuki").addEventListener("click", () => { sel.muki = !sel.muki; refresh(); });
+  $("cmKitou").addEventListener("click", () => { sel.kitouAioi = !sel.kitouAioi; refresh(); });
+  refresh();
+  $("cmCancel").addEventListener("click", closeModal);
+  $("cmSave").addEventListener("click", async () => {
+    const btn = $("cmSave");
+    btn.disabled = true; btn.textContent = "保存中…";
+    try {
+      const existing = state.courseModes && state.courseModes[date];
+      if (!sel.muki && !sel.kitouAioi){
+        if (existing && existing.msgId){
+          const { error } = await sb.from("chat_messages").delete().eq("id", existing.msgId);
+          if (error) throw error;
+        }
+      } else {
+        const body = JSON.stringify({ date: date, muki: sel.muki, kitouAioi: sel.kitouAioi });
+        if (existing && existing.msgId){
+          const { error } = await sb.from("chat_messages").update({ body: body }).eq("id", existing.msgId);
+          if (error) throw error;
+        } else {
+          const { error } = await sb.from("chat_messages").insert({
+            room: "course-mode", author_id: state.user.id, body: body, is_broadcast: false, images: [],
+          });
+          if (error) throw error;
+        }
+      }
+      closeModal();
+      await loadRosterData();
+      renderRoster();
+    } catch (err) {
+      btn.disabled = false; btn.textContent = "保存する";
+      $("cmMsg").textContent = "保存に失敗しました：" + (err.message || err);
     }
   });
-  if (dupName){
-    $("dayMsg").textContent = dupName + " さんが複数のコースに選ばれています。";
-    return;
-  }
-  const undoSnap = captureDayState(date, date + " のその日の編集");
-  btn.disabled = true; btn.textContent = "保存中…";
-  try {
-    const { error: delErr } = await sb.from("assignments").delete().eq("date", date);
-    if (delErr) throw delErr;
-    for (const pk of picks){
-      const r = routeById(pk.routeId);
-      const et = pk.time || shortTime(r.end_max);
-      const { error } = await sb.from("assignments").insert({
-        period_start: periodStartOf(date), date: date, route_id: pk.routeId,
-        employee_id: pk.empId, end_time: et, end_time_manual: et !== shortTime(r.end_max),
-      });
-      if (error) throw error;
-      await deleteOffRow(offAt(pk.empId, date));
-    }
-    pushUndo(undoSnap);
-    closeModal();
-    dayEditing = null;
-    await loadRosterData();
-    renderRoster();
-  } catch (err) {
-    pushUndo(undoSnap);
-    btn.disabled = false; btn.textContent = "保存する";
-    $("dayMsg").textContent = "保存に失敗しました：" + (err.message || err);
-  }
 }
 
 /* ========= v2：計画時間・自動作成・チェック・前に戻る・CSV ========= */
@@ -2452,6 +2442,7 @@ function applyEndTimeRules(rows, ps){
   // その時点の単月合計が大きい方を優先する。
   const dates = [...new Set(rows.map((r) => r.date))].sort();
   dates.forEach((d) => {
+    if (courseMode(d).muki) return; // 牟岐統合日は18:00固定にしない
     const w = rows.find((r) => r.date === d && r.route_id === 4);
     const e = rows.find((r) => r.date === d && r.route_id === 5);
     let target = null;
@@ -2515,12 +2506,11 @@ async function offerSupportFill(ps){
   dates.forEach((d) => {
     const usedToday = new Set(
       state.allAssignments.filter((a) => a.date === d).map((a) => a.employee_id));
-    state.routes.forEach((r) => {
-      if (isSpecialRoute(r)) return;
+    effectiveRoutes(d).forEach((r) => {
       if (assignmentAt(d, r.id)) return;
       if (proposals.some((p) => p.date === d && p.route_id === r.id)) return;
       const cands = supports.filter((e) =>
-        canDrive(e.id, r.id) && !offAt(e.id, d) && !usedToday.has(e.id)
+        canDriveMode(e.id, r.id, d) && !offAt(e.id, d) && !usedToday.has(e.id)
         && (weekCounts[e.id + "|" + mondayOf(d)] || 0) < 5);
       if (!cands.length){ uncoverable++; return; }
       cands.sort((a, b) => (counts[a.id] - counts[b.id]) || (a.id - b.id));
@@ -2537,7 +2527,7 @@ async function offerSupportFill(ps){
     const dt = parseDateStr(p.date);
     const emp = empById(p.employee_id);
     const rt = routeById(p.route_id);
-    return dt.m + "/" + dt.d + " " + (rt ? rt.name : "?") + " → " + (emp ? emp.name : "?");
+    return dt.m + "/" + dt.d + " " + routeDisplayName(rt, p.date) + " → " + (emp ? emp.name : "?");
   });
   let msg = "社員の希望休が重なり、コースに穴があります。\n穴が空いているコースを担当出来る応援者を呼びますか？\n\n" + lines.join("\n");
   if (uncoverable > 0) msg += "\n\n※応援者でも埋められない穴が " + uncoverable + " 件あります（チェックで確認してください）。";
@@ -2640,7 +2630,7 @@ async function runAutoCreate(){
     const caps = {};
     regulars.forEach((e) => { caps[e.id] = koukyuWorkCap(ps, e.id, dates.length); });
     const baseWeekCounts = weekDayCounts(ps);
-    const workRoutes = state.routes.filter((r) => !isSpecialRoute(r));
+    const workRoutes = state.routes.filter((r) => !isSpecialRoute(r)); // 日ごとの統合は effectiveRoutes(d) で反映
     /* 7稼働をきっちり埋めるため、担当できる人が少ないコースから先に埋める方式で
        複数回試行し、穴が最も少ない（同数なら公休設定との差が小さい）結果を採用する。
        木頭のように担当者が限られるコースを後回しにすると穴が増えるため。 */
@@ -2679,11 +2669,11 @@ async function runAutoCreate(){
         const wk = mondayOf(d);
         let liftCovered = false;
         const candsOf = (r) => regulars.filter((e) =>
-          canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id)
+          canDriveMode(e.id, r.id, d) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id)
           && (wc[e.id + "|" + wk] || 0) < 5
           && streakBefore(e.id, d) < 5
           && (caps[e.id] == null || cnt[e.id] < caps[e.id]));
-        const order = workRoutes.slice().sort((a, b) =>
+        const order = effectiveRoutes(d).slice().sort((a, b) =>
           (candsOf(a).length + (seed === 0 ? 0 : rand() * 0.5))
           - (candsOf(b).length + (seed === 0 ? 0 : rand() * 0.5)));
         order.forEach((r) => {
@@ -2841,7 +2831,7 @@ function suggestFor(date, routeId, excludeEmpId){
   const caps = {};
   regulars.forEach((e) => { caps[e.id] = koukyuWorkCap(ps, e.id, totalDays); });
   const cands = regulars.filter((e) =>
-    e.id !== excludeEmpId && canDrive(e.id, routeId) && !offAt(e.id, date) && !assignmentOf(e.id, date)
+    e.id !== excludeEmpId && canDriveMode(e.id, routeId, date) && !offAt(e.id, date) && !assignmentOf(e.id, date)
     && (weekCounts[e.id + "|" + mondayOf(date)] || 0) < 5
     && (caps[e.id] == null || counts[e.id] < caps[e.id]));
   cands.sort((a, b) => {
@@ -2858,17 +2848,16 @@ function openCheck(){
   const issues = [];
   dates.forEach((d) => {
     const p = parseDateStr(d);
-    state.routes.forEach((r) => {
-      if (isSpecialRoute(r)) return;
+    effectiveRoutes(d).forEach((r) => {
       const asg = assignmentAt(d, r.id);
-      const label = p.m + "/" + p.d + "（" + weekdayJa(d) + "） " + r.name;
+      const label = p.m + "/" + p.d + "（" + weekdayJa(d) + "） " + routeDisplayName(r, d);
       if (!asg){
         const s = suggestFor(d, r.id, null);
         issues.push({ date: d, routeId: r.id, label: label, text: "未配置です", sug: s ? s.id : null, sugName: s ? s.name : null });
       } else {
         const e = empById(asg.employee_id);
         const off = e ? offAt(e.id, d) : null;
-        if (e && !canDrive(e.id, r.id)){
+        if (e && !canDriveMode(e.id, r.id, d)){
           const s = suggestFor(d, r.id, e.id);
           issues.push({ date: d, routeId: r.id, label: label, text: e.name + " さんは担当できない路線です", sug: s ? s.id : null, sugName: s ? s.name : null });
         } else if (e && off){
