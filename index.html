@@ -2654,7 +2654,26 @@ async function runAutoCreate(){
       regulars.forEach((e) => { cnt[e.id] = 0; });
       const out = [];
       const usedByDate = {};
-      let holes = 0, liftMiss = 0, mgrMiss = 0;
+      let holes = 0, liftMiss = 0, mgrMiss = 0, streak5 = 0, streak4 = 0;
+      /* 連勤管理: 前期間の勤務も数え、最大5連勤まで（6連勤は作らない）。
+         できるだけ1〜4連勤に抑えるため、5連勤・4連勤になる配置は後回しにする。
+         週40時間（月曜始まり・1日8時間・週5日まで）は wc で別に守る。 */
+      const worked = {};
+      regulars.forEach((e) => { worked[e.id] = new Set(); });
+      state.allAssignments.forEach((a) => {
+        if (a.period_start !== ps && worked[a.employee_id]) worked[a.employee_id].add(a.date);
+      });
+      const streakBefore = (empId, d) => {
+        let n = 0;
+        const p0 = parseDateStr(d);
+        const dt = new Date(p0.y, p0.m - 1, p0.d);
+        for (;;){
+          dt.setDate(dt.getDate() - 1);
+          if (!worked[empId].has(dateToStr(dt))) break;
+          n++;
+        }
+        return n;
+      };
       dates.forEach((d) => {
         const usedToday = new Set();
         const wk = mondayOf(d);
@@ -2662,6 +2681,7 @@ async function runAutoCreate(){
         const candsOf = (r) => regulars.filter((e) =>
           canDrive(e.id, r.id) && !offSet.has(e.id + "|" + d) && !usedToday.has(e.id)
           && (wc[e.id + "|" + wk] || 0) < 5
+          && streakBefore(e.id, d) < 5
           && (caps[e.id] == null || cnt[e.id] < caps[e.id]));
         const order = workRoutes.slice().sort((a, b) =>
           (candsOf(a).length + (seed === 0 ? 0 : rand() * 0.5))
@@ -2675,6 +2695,9 @@ async function runAutoCreate(){
               const la = isLiftHolder(a.id) ? 0 : 1, lb = isLiftHolder(b.id) ? 0 : 1;
               if (la !== lb) return la - lb;
             }
+            const sa = streakBefore(a.id, d) >= 4 ? 1 : 0;
+            const sb2 = streakBefore(b.id, d) >= 4 ? 1 : 0;
+            if (sa !== sb2) return sa - sb2;
             if (caps[a.id] != null && caps[b.id] != null){
               return (((caps[b.id] - cnt[b.id]) + jitter[b.id])
                 - ((caps[a.id] - cnt[a.id]) + jitter[a.id])) || (a.id - b.id);
@@ -2682,6 +2705,10 @@ async function runAutoCreate(){
             return (cnt[a.id] - cnt[b.id]) || (a.id - b.id);
           });
           const pick = cands[0];
+          const stNow = streakBefore(pick.id, d) + 1;
+          if (stNow === 5) streak5++;
+          else if (stNow === 4) streak4++;
+          worked[pick.id].add(d);
           usedToday.add(pick.id);
           cnt[pick.id]++;
           const pwk = pick.id + "|" + wk;
@@ -2708,7 +2735,7 @@ async function runAutoCreate(){
         capDev += dev; sqDev += dev * dev;
         if (dev > maxDev) maxDev = dev;
       });
-      return { rows: out, holes: holes, liftMiss: liftMiss, mgrMiss: mgrMiss, capDev: capDev, maxDev: maxDev, sqDev: sqDev, counts: cnt };
+      return { rows: out, holes: holes, liftMiss: liftMiss, mgrMiss: mgrMiss, streak5: streak5, streak4: streak4, capDev: capDev, maxDev: maxDev, sqDev: sqDev, counts: cnt };
     }
     let best = null;
     for (let seed = 0; seed < 10000; seed++){
@@ -2716,10 +2743,12 @@ async function runAutoCreate(){
       if (!best || t.holes < best.holes
         || (t.holes === best.holes && t.mgrMiss < best.mgrMiss)
         || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss < best.liftMiss)
-        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.maxDev < best.maxDev)
-        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.maxDev === best.maxDev && t.sqDev < best.sqDev)){
+        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.streak5 < best.streak5)
+        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.streak5 === best.streak5 && t.streak4 < best.streak4)
+        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.streak5 === best.streak5 && t.streak4 === best.streak4 && t.maxDev < best.maxDev)
+        || (t.holes === best.holes && t.mgrMiss === best.mgrMiss && t.liftMiss === best.liftMiss && t.streak5 === best.streak5 && t.streak4 === best.streak4 && t.maxDev === best.maxDev && t.sqDev < best.sqDev)){
         best = t;
-        if (best.holes === 0 && best.mgrMiss === 0 && best.liftMiss === 0 && best.maxDev <= 1) break;
+        if (best.holes === 0 && best.mgrMiss === 0 && best.liftMiss === 0 && best.streak5 === 0 && best.maxDev <= 1) break;
       }
     }
     const rows = best.rows;
