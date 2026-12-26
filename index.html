@@ -2695,43 +2695,26 @@ async function runAutoCreate(){
         usedByDate[d] = usedToday;
         if (!liftCovered) liftMiss++;
       });
-      /* 公休数（希望休含む）を設定どおりちょうどにするため、コースに入らなかった
-         出勤日はフリー／フリー2に入れる。休みが設定より増えないようにする。 */
-      const freeRoutes = state.routes.filter((r) => isFreeRoute(r)).sort((a, b) => a.id - b.id);
-      if (freeRoutes.length && regulars.some((e) => caps[e.id] != null)){
-        dates.forEach((d) => {
-          const wk = mondayOf(d);
-          freeRoutes.forEach((r) => {
-            const cands = regulars.filter((e) =>
-              caps[e.id] != null && cnt[e.id] < caps[e.id]
-              && !offSet.has(e.id + "|" + d) && !usedByDate[d].has(e.id)
-              && (wc[e.id + "|" + wk] || 0) < 5);
-            if (!cands.length) return;
-            cands.sort((a, b) => ((caps[b.id] - cnt[b.id]) - (caps[a.id] - cnt[a.id])) || (a.id - b.id));
-            const pick = cands[0];
-            usedByDate[d].add(pick.id);
-            cnt[pick.id]++;
-            const pwk = pick.id + "|" + wk;
-            wc[pwk] = (wc[pwk] || 0) + 1;
-            out.push({
-              period_start: ps, date: d, route_id: r.id, employee_id: pick.id,
-              end_time: shortTime(r.end_max), end_time_manual: false,
-            });
-          });
-        });
-      }
-      let capDev = 0;
-      regulars.forEach((e) => { if (caps[e.id] != null) capDev += Math.abs(caps[e.id] - cnt[e.id]); });
-      return { rows: out, holes: holes, liftMiss: liftMiss, capDev: capDev, counts: cnt };
+      /* フリーは12月限定のため入れない。公休（希望休含む）が設定より
+         増える分は全員に均等に寄せ、特定の人だけ休みが増えないようにする。 */
+      let capDev = 0, maxDev = 0, sqDev = 0;
+      regulars.forEach((e) => {
+        if (caps[e.id] == null) return;
+        const dev = Math.abs(caps[e.id] - cnt[e.id]);
+        capDev += dev; sqDev += dev * dev;
+        if (dev > maxDev) maxDev = dev;
+      });
+      return { rows: out, holes: holes, liftMiss: liftMiss, capDev: capDev, maxDev: maxDev, sqDev: sqDev, counts: cnt };
     }
     let best = null;
-    for (let seed = 0; seed < 400; seed++){
+    for (let seed = 0; seed < 3000; seed++){
       const t = buildTrial(seed);
       if (!best || t.holes < best.holes
         || (t.holes === best.holes && t.liftMiss < best.liftMiss)
-        || (t.holes === best.holes && t.liftMiss === best.liftMiss && t.capDev < best.capDev)){
+        || (t.holes === best.holes && t.liftMiss === best.liftMiss && t.maxDev < best.maxDev)
+        || (t.holes === best.holes && t.liftMiss === best.liftMiss && t.maxDev === best.maxDev && t.sqDev < best.sqDev)){
         best = t;
-        if (best.holes === 0 && best.liftMiss === 0 && best.capDev === 0) break;
+        if (best.holes === 0 && best.liftMiss === 0 && best.maxDev <= 1) break;
       }
     }
     const rows = best.rows;
