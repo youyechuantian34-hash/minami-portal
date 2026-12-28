@@ -3960,16 +3960,17 @@ async function flushOutbox(manual){
   try {
     while (q.length){
       const item = q[0];
-      const { error } = await sb.from("chat_messages").insert({
+      const { data: inserted, error } = await sb.from("chat_messages").insert({
         room: item.room, author_id: item.author_id, body: item.body,
         is_broadcast: item.is_broadcast, images: item.images || [],
-      });
+      }).select("id").single();
       if (error) break;
       q.shift();
       saveOutbox(q);
       sent++;
       if (item.room === "kibou-photo") sentKibouPhoto = true;
-      else if (!isHandoverRoom(item.room)) notifyOthers(item.body, item.is_broadcast);
+      else if (isHandoverRoom(item.room) || item.room === "gyomu") notifyHandover(inserted && inserted.id);
+      else notifyOthers(item.body, item.is_broadcast);
     }
   } catch (e) { /* 途中で切れたら残りを保持する */ }
   flushingOutbox = false;
@@ -4010,10 +4011,10 @@ async function sendMessage(){
   const bc = !isHandoverRoom(chatState.room) && $("chkBroadcast").checked;
   try {
     if (!navigator.onLine) throw { offline: true };
-    const { error } = await sb.from("chat_messages").insert({
+    const { data: inserted, error } = await sb.from("chat_messages").insert({
       room: chatState.room, author_id: state.user.id, body: body,
       is_broadcast: bc, images: imgs,
-    });
+    }).select("id").single();
     if (error) throw error;
     $("chatInput").value = "";
     $("dateCand").classList.add("hidden");
@@ -4021,7 +4022,8 @@ async function sendMessage(){
     renderImgPreview();
     $("chkBroadcast").checked = false;
     await loadRoom(chatState.room);
-    if (!isHandoverRoom(chatState.room)) notifyOthers(body, bc);
+    if (isHandoverRoom(chatState.room) || chatState.room === "gyomu") notifyHandover(inserted && inserted.id);
+    else notifyOthers(body, bc);
   } catch (err) {
     if (isNetworkFailure(err)){
       const ok = queueOfflinePost({
@@ -6135,6 +6137,19 @@ async function finalizeRoster(){
   } catch (e) {
     showErr("通知に失敗しました：" + (e.message || e));
   }
+}
+/* 引き継ぎ（コース別・全体）の即時プッシュは、投稿直後にサーバーAPIへ直接頼む。
+   宛先・日付抑制・メンション重複の判定はサーバー側（api/notify.js）が
+   DBの実データで行うので、百花のVMが眠っていても即時に届く。 */
+function notifyHandover(messageId){
+  if (!messageId) return;
+  try {
+    fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handover: true, messageId: messageId }),
+    }).catch(() => {});
+  } catch (e) { /* 通知の失敗で投稿を止めない */ }
 }
 function notifyOthers(body, broadcast){
   try {
