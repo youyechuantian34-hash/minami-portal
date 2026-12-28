@@ -5481,13 +5481,14 @@ function openAsareiPerson(name){
     const label = p.m + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）";
     return k === todayKey ? "<b>" + label + " 今日</b>" : label;
   });
-  const html = '<h3 style="margin:2px 0 4px;">📣 ' + name + 'さんの朝礼当番</h3>'
-    + '<p style="margin:0 0 10px; font-size:16px;">この期間（12/16〜1/15）に <b style="font-size:22px;">' + keys.length + '回</b></p>'
-    + '<div style="display:flex; flex-wrap:wrap; gap:8px;">'
-    + dates.map((d) => '<span style="background:var(--panel2); border-radius:999px; padding:6px 12px; font-size:14px;">' + d + '</span>').join("")
+  const html = '<h3 style="margin:2px 0 8px; font-size:22px;">📣 ' + name + 'さんの朝礼当番</h3>'
+    + '<p style="margin:0 0 14px; font-size:18px;">この期間（12/16〜1/15）に <b style="font-size:28px;">' + keys.length + '回</b></p>'
+    + '<div style="display:flex; flex-wrap:wrap; gap:10px;">'
+    + dates.map((d) => '<span style="background:var(--panel2); border-radius:999px; padding:10px 16px; font-size:17px;">' + d + '</span>').join("")
     + '</div>'
-    + '<button class="primary" style="margin-top:16px;" onclick="openAsareiTable()">当番表を見る</button>'
-    + '<button style="margin-top:8px; width:100%;" onclick="closeModal()">閉じる</button>';
+    + '<button class="primary" style="margin-top:20px; min-height:56px; font-size:18px;" onclick="openAsareiTable()">当番表を見る</button>'
+    + '<button class="ghost" style="margin-top:12px; min-height:56px; font-size:18px; font-weight:700;" onclick="closeModal()">閉じる</button>'
+    + '<p class="note" style="margin:10px 0 0; text-align:center;">背景をタップしても閉じます</p>';
   openModal(html);
 }
 function renderAsarei(){
@@ -5519,11 +5520,11 @@ function openAsareiTable(){
     const p = parseDateStr(k);
     const d = new Date(p.y, p.m - 1, p.d);
     const isToday = k === todayKey;
-    html += '<div style="text-align:center; border-radius:10px; padding:7px 2px; background:' + (isToday ? "var(--gold)" : "var(--panel2)") + '; color:' + (isToday ? "#141414" : "inherit") + ';">'
-      + '<div style="font-size:11px; ' + (isToday ? "font-weight:800;" : "color:var(--muted);") + '">' + (p.m) + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）" + (isToday ? " 今日" : "") + "</div>"
-      + '<div style="font-size:14.5px; font-weight:700; white-space:nowrap;">' + asareiNameHtml(ASAREI[k]) + "</div></div>";
+    html += '<div style="text-align:center; border-radius:10px; padding:10px 2px; background:' + (isToday ? "var(--gold)" : "var(--panel2)") + '; color:' + (isToday ? "#141414" : "inherit") + ';">'
+      + '<div style="font-size:12px; ' + (isToday ? "font-weight:800;" : "color:var(--muted);") + '">' + (p.m) + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）" + (isToday ? " 今日" : "") + "</div>"
+      + '<div style="font-size:16px; font-weight:700; white-space:nowrap; padding:6px 0;">' + asareiNameHtml(ASAREI[k]) + "</div></div>";
   });
-  html += '</div><p class="note" style="margin:10px 0 0;">名前をタップすると、その人の回数と日付が分かります</p><button class="primary" style="margin-top:14px;" onclick="closeModal()">閉じる</button>';
+  html += '</div><p class="note" style="margin:10px 0 0;">名前をタップすると、その人の回数と日付が分かります</p><button class="primary" style="margin-top:16px; min-height:56px; font-size:18px;" onclick="closeModal()">閉じる</button><p class="note" style="margin:10px 0 0; text-align:center;">背景をタップしても閉じます</p>';
   openModal(html);
   bindAsareiNames($("modalRoot"));
 }
