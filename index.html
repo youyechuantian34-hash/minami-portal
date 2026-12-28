@@ -5456,6 +5456,40 @@ const ASAREI = {
 };
 function asareiKey(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 function asareiLabel(d){ return (d.getMonth()+1) + "/" + d.getDate() + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）"; }
+function asareiMyName(){
+  try {
+    const me = (typeof state !== "undefined" && state.user) ? empById(state.user.id) : null;
+    return me ? String(me.name || "").replace(/\s+/g, "") : "";
+  } catch (e) { return ""; }
+}
+function asareiNameHtml(name, style){
+  const mine = name === asareiMyName();
+  return '<span class="asarei-name" data-asarei-name="' + name + '" style="cursor:pointer; text-decoration:underline dotted; text-underline-offset:4px;' + (mine ? " font-weight:800;" : "") + (style || "") + '">' + name + (mine ? "（あなた）" : "") + '</span>';
+}
+function bindAsareiNames(root){
+  if (!root) return;
+  root.querySelectorAll(".asarei-name").forEach((el) => {
+    el.addEventListener("click", (ev) => { ev.stopPropagation(); openAsareiPerson(el.dataset.asareiName); });
+  });
+}
+function openAsareiPerson(name){
+  const keys = Object.keys(ASAREI).sort().filter((k) => ASAREI[k] === name);
+  const todayKey = asareiKey(new Date());
+  const dates = keys.map((k) => {
+    const p = parseDateStr(k);
+    const d = new Date(p.y, p.m - 1, p.d);
+    const label = p.m + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）";
+    return k === todayKey ? "<b>" + label + " 今日</b>" : label;
+  });
+  const html = '<h3 style="margin:2px 0 4px;">📣 ' + name + 'さんの朝礼当番</h3>'
+    + '<p style="margin:0 0 10px; font-size:16px;">この期間（12/16〜1/15）に <b style="font-size:22px;">' + keys.length + '回</b></p>'
+    + '<div style="display:flex; flex-wrap:wrap; gap:8px;">'
+    + dates.map((d) => '<span style="background:var(--panel2); border-radius:999px; padding:6px 12px; font-size:14px;">' + d + '</span>').join("")
+    + '</div>'
+    + '<button class="primary" style="margin-top:16px;" onclick="openAsareiTable()">当番表を見る</button>'
+    + '<button style="margin-top:8px; width:100%;" onclick="closeModal()">閉じる</button>';
+  openModal(html);
+}
 function renderAsarei(){
   const card = $("asareiCard"); if (!card) return;
   const now = new Date();
@@ -5464,15 +5498,16 @@ function renderAsarei(){
   const today = ASAREI[asareiKey(now)], tomorrow = ASAREI[asareiKey(tom)];
   let html;
   if (today){
-    html = '<div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;"><span style="font-size:13px; color:var(--muted);">今日</span><span style="font-size:26px; font-weight:800; line-height:1.2;">' + today + '</span>'
-      + (tomorrow ? '<span style="margin-left:auto; font-size:13px; color:var(--muted); white-space:nowrap;">明日 ' + asareiLabel(tom) + ' <b style="color:var(--text); font-size:15px;">' + tomorrow + '</b></span>' : '')
-      + '</div>';
+    html = '<div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;"><span style="font-size:13px; color:var(--muted);">今日</span>' + asareiNameHtml(today, "font-size:26px; font-weight:800; line-height:1.2;")
+      + (tomorrow ? '<span style="margin-left:auto; font-size:13px; color:var(--muted); white-space:nowrap;">明日 ' + asareiLabel(tom) + ' ' + asareiNameHtml(tomorrow, "color:var(--text); font-size:15px; font-weight:700;") + '</span>' : '')
+      + '</div><div class="note" style="margin-top:4px;">名前をタップすると回数が分かります</div>';
   } else if (asareiKey(now) < "2026-12-16"){
     html = '<div style="font-size:15px; font-weight:700;">当番表は12/16からです</div>';
   } else {
     html = '<div style="font-size:15px; font-weight:700;">当番表は1/15までです</div><div class="note">次の当番表が届いたら更新します</div>';
   }
   $("asareiBody").innerHTML = html;
+  bindAsareiNames($("asareiBody"));
   card.onclick = openAsareiTable;
 }
 function openAsareiTable(){
@@ -5486,10 +5521,11 @@ function openAsareiTable(){
     const isToday = k === todayKey;
     html += '<div style="text-align:center; border-radius:10px; padding:7px 2px; background:' + (isToday ? "var(--gold)" : "var(--panel2)") + '; color:' + (isToday ? "#141414" : "inherit") + ';">'
       + '<div style="font-size:11px; ' + (isToday ? "font-weight:800;" : "color:var(--muted);") + '">' + (p.m) + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）" + (isToday ? " 今日" : "") + "</div>"
-      + '<div style="font-size:14.5px; font-weight:700; white-space:nowrap;">' + ASAREI[k] + "</div></div>";
+      + '<div style="font-size:14.5px; font-weight:700; white-space:nowrap;">' + asareiNameHtml(ASAREI[k]) + "</div></div>";
   });
-  html += '</div><button class="primary" style="margin-top:14px;" onclick="closeModal()">閉じる</button>';
+  html += '</div><p class="note" style="margin:10px 0 0;">名前をタップすると、その人の回数と日付が分かります</p><button class="primary" style="margin-top:14px;" onclick="closeModal()">閉じる</button>';
   openModal(html);
+  bindAsareiNames($("modalRoot"));
 }
 
 /* ---- ホームの天気（Open-Meteo・キー不要） ---- */
