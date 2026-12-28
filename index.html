@@ -795,9 +795,9 @@
       <span class="sb-sub" id="shipperBarSub"></span>
     </button>
     <div id="wxAlert" class="hidden"></div>
-    <div id="wxCard" class="wx-card hidden">
-      <div class="wx-head"><span class="wx-title">今日の天気</span><span class="note" id="wxDate"></span><span class="note" id="wxWeekBtn" style="margin-left:auto; cursor:pointer; text-decoration:underline;">週間予報</span><span class="note" style="margin-left:8px;">タップで詳しく</span></div>
-      <div class="wx-grid" id="wxGrid"></div>
+    <div id="asareiCard" class="wx-card" style="cursor:pointer;">
+      <div class="wx-head"><span class="wx-title">📣 朝礼当番</span><span class="note" id="asareiDate"></span><span class="note" style="margin-left:auto;">タップで当番表</span></div>
+      <div id="asareiBody"></div>
     </div>
     <div id="adminEntry" class="hidden" style="margin-top:10px;">
       <button class="tile" data-goto="members" style="width:100%;"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>メンバー管理<span class="sub">管理者の設定</span></button>
@@ -1233,7 +1233,7 @@ function show(id){
   syncHeaderH();
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); loadWeather(); loadWarnings(); flushOutbox(false); updateMyTileSub(); updateAnnounceBar(); updateShipperBar(); }
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); renderAsarei(); loadWarnings(); flushOutbox(false); updateMyTileSub(); updateAnnounceBar(); updateShipperBar(); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -5448,6 +5448,50 @@ function wireEvents(){
   $("arrFrom").addEventListener("change", renderArrival);
   $("arrTo").addEventListener("change", renderArrival);
 }
+
+/* ---- 朝礼当番（2027年1月度 2026-12-16〜2027-01-15） ---- */
+const ASAREI = {
+"2026-12-16":"山下祥志","2026-12-17":"中田諭","2026-12-18":"花本宗明","2026-12-19":"大野光","2026-12-20":"舛田祐也","2026-12-21":"吉岡栄","2026-12-22":"谷貴太郎","2026-12-23":"野張陸","2026-12-24":"神野聖司","2026-12-25":"舛田祐也","2026-12-26":"西谷匡平","2026-12-27":"野村光琉","2026-12-28":"山下祥志","2026-12-29":"吉岡栄","2026-12-30":"花本宗明","2026-12-31":"大野光",
+"2027-01-01":"中田諭","2027-01-02":"神野聖司","2027-01-03":"谷貴太郎","2027-01-04":"野張陸","2027-01-05":"西谷匡平","2027-01-06":"山下祥志","2027-01-07":"舛田祐也","2027-01-08":"野村光琉","2027-01-09":"花本宗明","2027-01-10":"大野光","2027-01-11":"吉岡栄","2027-01-12":"谷貴太郎","2027-01-13":"神野聖司","2027-01-14":"西谷匡平","2027-01-15":"野張陸"
+};
+function asareiKey(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+function asareiLabel(d){ return (d.getMonth()+1) + "/" + d.getDate() + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）"; }
+function renderAsarei(){
+  const card = $("asareiCard"); if (!card) return;
+  const now = new Date();
+  const tom = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  $("asareiDate").textContent = asareiLabel(now);
+  const today = ASAREI[asareiKey(now)], tomorrow = ASAREI[asareiKey(tom)];
+  let html;
+  if (today){
+    html = '<div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;"><span style="font-size:13px; color:var(--muted);">今日</span><span style="font-size:26px; font-weight:800; line-height:1.2;">' + today + '</span>'
+      + (tomorrow ? '<span style="margin-left:auto; font-size:13px; color:var(--muted); white-space:nowrap;">明日 ' + asareiLabel(tom) + ' <b style="color:var(--text); font-size:15px;">' + tomorrow + '</b></span>' : '')
+      + '</div>';
+  } else if (asareiKey(now) < "2026-12-16"){
+    html = '<div style="font-size:15px; font-weight:700;">当番表は12/16からです</div>';
+  } else {
+    html = '<div style="font-size:15px; font-weight:700;">当番表は1/15までです</div><div class="note">次の当番表が届いたら更新します</div>';
+  }
+  $("asareiBody").innerHTML = html;
+  card.onclick = openAsareiTable;
+}
+function openAsareiTable(){
+  const todayKey = asareiKey(new Date());
+  const keys = Object.keys(ASAREI).sort();
+  let html = '<h3 style="margin:2px 0 4px;">朝礼当番表</h3><p class="note" style="margin:0 0 10px;">2027年1月度（12/16〜1/15）</p>'
+    + '<div style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px;">';
+  keys.forEach((k) => {
+    const p = parseDateStr(k);
+    const d = new Date(p.y, p.m - 1, p.d);
+    const isToday = k === todayKey;
+    html += '<div style="text-align:center; border-radius:10px; padding:7px 2px; background:' + (isToday ? "var(--gold)" : "var(--panel2)") + '; color:' + (isToday ? "#141414" : "inherit") + ';">'
+      + '<div style="font-size:11px; ' + (isToday ? "font-weight:800;" : "color:var(--muted);") + '">' + (p.m) + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）" + (isToday ? " 今日" : "") + "</div>"
+      + '<div style="font-size:14.5px; font-weight:700; white-space:nowrap;">' + ASAREI[k] + "</div></div>";
+  });
+  html += '</div><button class="primary" style="margin-top:14px;" onclick="closeModal()">閉じる</button>';
+  openModal(html);
+}
+
 /* ---- ホームの天気（Open-Meteo・キー不要） ---- */
 const WX_AREAS = [
   { name: "美波", sub: "日和佐・由岐", lat: 33.74, lon: 134.55 },
