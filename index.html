@@ -1233,7 +1233,7 @@ function show(id){
   syncHeaderH();
   window.scrollTo(0, 0);
 }
-function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); renderAsarei(); loadWarnings(); flushOutbox(false); updateMyTileSub(); updateAnnounceBar(); updateShipperBar(); }
+function goHome(){ renderHeader(); show("scrHome"); syncBadges(false); refreshPushUI(); fitHome(); rotateQuote(); startRealtime(); renderAsarei(); loadTableCals(); loadWarnings(); flushOutbox(false); updateMyTileSub(); updateAnnounceBar(); updateShipperBar(); }
 const QUOTES = [
   ["天才とは1%のひらめきと99%の努力である", "エジソン", "すごい人って、ひらめきだけじゃなくて、結局は地道に努力を続けた人ってことだよ。毎日の積み重ねが大事だね"],
   ["私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ", "エジソン", "失敗を『ダメだった』で終わらせずに、『この方法は違うって分かった』と前向きに捉えているんだ。失敗も経験のうちってことだね"],
@@ -3113,7 +3113,7 @@ const chatState = {
   kind: "chat", room: "shift", view: "messages",
   messages: [], pendingImages: [], query: "",
 };
-/* 牟岐西カレンダー（毎月、紙の写真をもらってここを更新する） */
+/* 牟岐西カレンダー（定数が初期値。写真投稿からDB chat_messages room='table-cal' に登録された月データがあれば月単位で上書きする。loadTableCals参照） */
 const MUKI_CALS = {
   tebajima: { // 「居村」の印がある日
     "2026-12": [2, 9, 10, 11, 14, 16, 17, 18, 21, 30, 31],
@@ -3453,7 +3453,7 @@ function switchChatView(view){
     loadCalendar().catch((err) =>
       showErr("希望休の取得に失敗しました：" + (err.message || err)));
   }
-  if (view === "tebajima" || view === "shuka") renderMukiCal(view);
+  if (view === "tebajima" || view === "shuka"){ renderMukiCal(view); loadTableCals(); }
 }
 async function loadRoom(room){
   const { data, error } = await sb.from("chat_messages").select("*")
@@ -5454,6 +5454,103 @@ const ASAREI = {
 "2026-12-16":"山下祥志","2026-12-17":"中田諭","2026-12-18":"花本宗明","2026-12-19":"大野光","2026-12-20":"舛田祐也","2026-12-21":"吉岡栄","2026-12-22":"谷貴太郎","2026-12-23":"野張陸","2026-12-24":"神野聖司","2026-12-25":"舛田祐也","2026-12-26":"西谷匡平","2026-12-27":"野村光琉","2026-12-28":"山下祥志","2026-12-29":"吉岡栄","2026-12-30":"花本宗明","2026-12-31":"大野光",
 "2027-01-01":"中田諭","2027-01-02":"神野聖司","2027-01-03":"谷貴太郎","2027-01-04":"野張陸","2027-01-05":"西谷匡平","2027-01-06":"山下祥志","2027-01-07":"舛田祐也","2027-01-08":"野村光琉","2027-01-09":"花本宗明","2027-01-10":"大野光","2027-01-11":"吉岡栄","2027-01-12":"谷貴太郎","2027-01-13":"神野聖司","2027-01-14":"西谷匡平","2027-01-15":"野張陸"
 };
+/* 朝礼当番の期間一覧。定数ASAREIが初期期間で、写真投稿からDB（chat_messages room='table-cal'）に
+   登録された期間データがあれば期間単位（fromが同じなら置換、違えば追加）で反映する。loadTableCals参照 */
+let ASAREI_PERIODS = [{ label: "2027年1月度", from: "2026-12-16", to: "2027-01-15", days: ASAREI }];
+function asareiMd(dateStr){ const p = parseDateStr(dateStr); return p.m + "/" + p.d; }
+function asareiRangeLabel(period){ return asareiMd(period.from) + "〜" + asareiMd(period.to); }
+function asareiPeriodTitle(period){
+  const p = parseDateStr(period.to);
+  const label = period.label || (p.y + "年" + p.m + "月度");
+  return label.indexOf("（") >= 0 ? label : label + "（" + asareiRangeLabel(period) + "）";
+}
+/* 表示する期間: 今日を含む期間を優先し、なければ直近の未来期間、なければ最新の過去期間 */
+function asareiCurrentPeriod(todayKey){
+  const periods = ASAREI_PERIODS.slice().sort((a, b) => a.from < b.from ? -1 : (a.from > b.from ? 1 : 0));
+  return periods.find((p) => p.from <= todayKey && todayKey <= p.to)
+    || periods.find((p) => p.from > todayKey)
+    || periods[periods.length - 1]
+    || null;
+}
+/* その日の当番名（期間をまたぐ明日表示のため全期間から探す。重なった場合は開始日が新しい期間を優先） */
+function asareiNameOn(dateKey){
+  let name = null;
+  ASAREI_PERIODS.slice().sort((a, b) => a.from < b.from ? -1 : (a.from > b.from ? 1 : 0))
+    .forEach((p) => { if (p.days && p.days[dateKey]) name = p.days[dateKey]; });
+  return name;
+}
+function tableCalValidDate(s){
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const p = parseDateStr(s);
+  const d = new Date(p.y, p.m - 1, p.d);
+  return d.getFullYear() === p.y && d.getMonth() === p.m - 1 && d.getDate() === p.d;
+}
+/* 朝礼当番・手羽島・牟岐駅集荷のDB登録分を読み込む（写真投稿をhookが room='table-cal' にJSONで登録する）。
+   同じkind＋期間（朝礼はfrom、手羽島/牟岐駅はmonth）はidが新しいものを優先。
+   取得・解析に失敗した分は無視し、定数表示のまま壊れない。 */
+let tableCalLoading = false;
+async function loadTableCals(){
+  if (!sb || tableCalLoading) return;
+  tableCalLoading = true;
+  try {
+    const res = await sb.from("chat_messages").select("id,body").eq("room", "table-cal").order("id", { ascending: false }).limit(50);
+    if (res.error || !res.data) return;
+    const seen = new Set();
+    let changed = false;
+    for (const row of res.data){
+      let j = null;
+      try { j = JSON.parse(row.body); } catch (e) { continue; }
+      if (!j || typeof j !== "object" || Array.isArray(j)) continue;
+      if (j.kind === "asarei"){
+        if (!tableCalValidDate(j.from) || !tableCalValidDate(j.to) || j.from > j.to
+          || !j.days || typeof j.days !== "object" || Array.isArray(j.days)) continue;
+        const days = {};
+        Object.keys(j.days).forEach((k) => {
+          if (tableCalValidDate(k) && typeof j.days[k] === "string" && j.days[k].trim()) days[k] = j.days[k].trim();
+        });
+        if (!Object.keys(days).length) continue;
+        const key = "asarei:" + j.from;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const period = {
+          label: (typeof j.label === "string" && j.label.trim()) ? j.label.trim() : "",
+          from: j.from, to: j.to, days: days,
+        };
+        const idx = ASAREI_PERIODS.findIndex((p) => p.from === j.from);
+        if (idx >= 0) ASAREI_PERIODS[idx] = period; else ASAREI_PERIODS.push(period);
+        changed = true;
+      } else if (j.kind === "tebajima"){
+        if (typeof j.month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(j.month) || !Array.isArray(j.days)) continue;
+        const days = [...new Set(j.days.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 31))].sort((a, b) => a - b);
+        if (j.days.length && !days.length) continue;
+        const key = "tebajima:" + j.month;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        MUKI_CALS.tebajima[j.month] = days;
+        changed = true;
+      } else if (j.kind === "shuka"){
+        if (typeof j.month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(j.month)
+          || !j.days || typeof j.days !== "object" || Array.isArray(j.days)) continue;
+        const days = {};
+        Object.keys(j.days).forEach((k) => {
+          const d = Number(k);
+          if (Number.isInteger(d) && d >= 1 && d <= 31 && (j.days[k] === "star" || j.days[k] === "o" || j.days[k] === "none")) days[d] = j.days[k];
+        });
+        if (Object.keys(j.days).length && !Object.keys(days).length) continue;
+        const key = "shuka:" + j.month;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        MUKI_CALS.shuka[j.month] = days;
+        changed = true;
+      }
+    }
+    if (changed){
+      renderAsarei();
+      if (chatState.view === "tebajima" || chatState.view === "shuka") renderMukiCal(chatState.view);
+    }
+  } catch (e) { /* 読めない間は定数表示のまま */ }
+  finally { tableCalLoading = false; }
+}
 function asareiKey(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 function asareiLabel(d){ return (d.getMonth()+1) + "/" + d.getDate() + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）"; }
 function asareiMyName(){
@@ -5464,7 +5561,7 @@ function asareiMyName(){
 }
 function asareiNameHtml(name, style){
   const mine = name === asareiMyName();
-  return '<span class="asarei-name" data-asarei-name="' + name + '" style="cursor:pointer; text-decoration:underline dotted; text-underline-offset:4px;' + (mine ? " font-weight:800;" : "") + (style || "") + '">' + name + (mine ? "（あなた）" : "") + '</span>';
+  return '<span class="asarei-name" data-asarei-name="' + esc(name) + '" style="cursor:pointer; text-decoration:underline dotted; text-underline-offset:4px;' + (mine ? " font-weight:800;" : "") + (style || "") + '">' + esc(name) + (mine ? "（あなた）" : "") + '</span>';
 }
 function bindAsareiNames(root){
   if (!root) return;
@@ -5473,7 +5570,10 @@ function bindAsareiNames(root){
   });
 }
 function openAsareiPerson(name){
-  const keys = Object.keys(ASAREI).sort().filter((k) => ASAREI[k] === name);
+  const period = asareiCurrentPeriod(asareiKey(new Date()));
+  const keys = period
+    ? Object.keys(period.days).sort().filter((k) => period.from <= k && k <= period.to && period.days[k] === name)
+    : [];
   const todayKey = asareiKey(new Date());
   const dates = keys.map((k) => {
     const p = parseDateStr(k);
@@ -5481,8 +5581,8 @@ function openAsareiPerson(name){
     const label = p.m + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）";
     return k === todayKey ? "<b>" + label + " 今日</b>" : label;
   });
-  const html = '<h3 style="margin:2px 0 8px; font-size:22px;">📣 ' + name + 'さんの朝礼当番</h3>'
-    + '<p style="margin:0 0 14px; font-size:18px;">この期間（12/16〜1/15）に <b style="font-size:28px;">' + keys.length + '回</b></p>'
+  const html = '<h3 style="margin:2px 0 8px; font-size:22px;">📣 ' + esc(name) + 'さんの朝礼当番</h3>'
+    + '<p style="margin:0 0 14px; font-size:18px;">この期間' + (period ? "（" + asareiRangeLabel(period) + "）" : "") + 'に <b style="font-size:28px;">' + keys.length + '回</b></p>'
     + '<div style="display:flex; flex-wrap:wrap; gap:10px;">'
     + dates.map((d) => '<span style="background:var(--panel2); border-radius:999px; padding:10px 16px; font-size:17px;">' + d + '</span>').join("")
     + '</div>'
@@ -5496,16 +5596,20 @@ function renderAsarei(){
   const now = new Date();
   const tom = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   $("asareiDate").textContent = asareiLabel(now);
-  const today = ASAREI[asareiKey(now)], tomorrow = ASAREI[asareiKey(tom)];
+  const todayKey = asareiKey(now);
+  const period = asareiCurrentPeriod(todayKey);
+  const today = asareiNameOn(todayKey), tomorrow = asareiNameOn(asareiKey(tom));
   let html;
   if (today){
     html = '<div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;"><span style="font-size:13px; color:var(--muted);">今日</span>' + asareiNameHtml(today, "font-size:26px; font-weight:800; line-height:1.2;")
       + (tomorrow ? '<span style="margin-left:auto; font-size:13px; color:var(--muted); white-space:nowrap;">明日 ' + asareiLabel(tom) + ' ' + asareiNameHtml(tomorrow, "color:var(--text); font-size:15px; font-weight:700;") + '</span>' : '')
       + '</div><div class="note" style="margin-top:4px;">名前をタップすると回数が分かります</div>';
-  } else if (asareiKey(now) < "2026-12-16"){
-    html = '<div style="font-size:15px; font-weight:700;">当番表は12/16からです</div>';
+  } else if (period && todayKey < period.from){
+    html = '<div style="font-size:15px; font-weight:700;">当番表は' + asareiMd(period.from) + 'からです</div>';
+  } else if (period && todayKey > period.to){
+    html = '<div style="font-size:15px; font-weight:700;">当番表は' + asareiMd(period.to) + 'までです</div><div class="note">次の当番表が届いたら更新します</div>';
   } else {
-    html = '<div style="font-size:15px; font-weight:700;">当番表は1/15までです</div><div class="note">次の当番表が届いたら更新します</div>';
+    html = '<div style="font-size:15px; font-weight:700;">今日の当番は登録されていません</div>';
   }
   $("asareiBody").innerHTML = html;
   bindAsareiNames($("asareiBody"));
@@ -5513,16 +5617,22 @@ function renderAsarei(){
 }
 function openAsareiTable(){
   const todayKey = asareiKey(new Date());
-  const keys = Object.keys(ASAREI).sort();
-  let html = '<h3 style="margin:2px 0 4px;">朝礼当番表</h3><p class="note" style="margin:0 0 10px;">2027年1月度（12/16〜1/15）</p>'
+  const period = asareiCurrentPeriod(todayKey);
+  const keys = [];
+  if (period){
+    let cur = period.from;
+    while (cur <= period.to && keys.length < 92){ keys.push(cur); cur = addDays(cur, 1); }
+  }
+  let html = '<h3 style="margin:2px 0 4px;">朝礼当番表</h3><p class="note" style="margin:0 0 10px;">' + (period ? esc(asareiPeriodTitle(period)) : "") + '</p>'
     + '<div style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px;">';
   keys.forEach((k) => {
     const p = parseDateStr(k);
     const d = new Date(p.y, p.m - 1, p.d);
     const isToday = k === todayKey;
+    const name = period.days[k] || "";
     html += '<div style="text-align:center; border-radius:10px; padding:10px 2px; background:' + (isToday ? "var(--gold)" : "var(--panel2)") + '; color:' + (isToday ? "#141414" : "inherit") + ';">'
       + '<div style="font-size:12px; ' + (isToday ? "font-weight:800;" : "color:var(--muted);") + '">' + (p.m) + "/" + p.d + "（" + ["日","月","火","水","木","金","土"][d.getDay()] + "）" + (isToday ? " 今日" : "") + "</div>"
-      + '<div style="font-size:16px; font-weight:700; white-space:nowrap; padding:6px 0;">' + asareiNameHtml(ASAREI[k]) + "</div></div>";
+      + '<div style="font-size:16px; font-weight:700; white-space:nowrap; padding:6px 0;">' + (name ? asareiNameHtml(name) : "　") + "</div></div>";
   });
   html += '</div><p class="note" style="margin:10px 0 0;">名前をタップすると、その人の回数と日付が分かります</p><button class="primary" style="margin-top:16px; min-height:56px; font-size:18px;" onclick="closeModal()">閉じる</button><p class="note" style="margin:10px 0 0; text-align:center;">背景をタップしても閉じます</p>';
   openModal(html);
