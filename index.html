@@ -444,6 +444,16 @@
   .asarei-grid{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px;}
   .asarei-cell{min-width:0; overflow:hidden;}
   .asarei-cell .asarei-name{white-space:normal; overflow-wrap:anywhere;}
+  /* セル編集ポップアップ（選択肢が多くても保存/キャンセルを常に見せる） */
+  .modal-bg.cell-editor-bg{align-items:center; padding:12px;}
+  .modal.cell-editor{
+    max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px);
+    border-radius:16px; overflow:hidden; display:flex; flex-direction:column;
+    padding:16px 16px calc(14px + env(safe-area-inset-bottom));
+  }
+  .ce-scroll{overflow-y:auto; min-height:0; -webkit-overflow-scrolling:touch;}
+  .ce-foot{flex:none; padding-top:4px;}
+  .duty-name{display:block; cursor:pointer; padding:2px 0;}
   .opt-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0;}
   .opt{
     background:var(--panel2); border:1px solid var(--line); color:var(--text);
@@ -1241,7 +1251,7 @@ function effectiveRoutes(date){
 function routeDisplayName(r, date){
   if (!r) return "?";
   if (courseMode(date).muki && r.id === 4) return "牟岐";
-  return r.name;
+  return routeBaseName(r); // 研修2等のスロット名は「研修」に正規化
 }
 function canDriveMode(empId, routeId, date){
   if (!canDrive(empId, routeId)) return false;
@@ -1632,7 +1642,23 @@ const HOLIDAY_NAMES = {
 const HOLIDAYS = new Set(Object.keys(HOLIDAY_NAMES));
 function isFreeRoute(r){ return /^フリ/.test(r.name || ""); }
 function isTenjoRoute(r){ return (r.name || "") === "添乗"; }
-function isSpecialRoute(r){ return isFreeRoute(r) || isTenjoRoute(r); }
+/* 研修・応援・S待機: コースではない勤務区分。同じ日に複数人が入れるよう
+   routes に区分ごとに複数スロット（研修・研修2…）を持ち、表示は区分名に正規化する */
+const DUTY_CATEGORIES = ["研修", "応援", "S待機"];
+function dutyCategoryOf(r){
+  if (!r) return null;
+  const m = /^(研修|応援|S待機)\d*$/.exec(r.name || "");
+  return m ? m[1] : null;
+}
+function isDutyRoute(r){ return !!dutyCategoryOf(r); }
+function routeBaseName(r){ return dutyCategoryOf(r) || (r ? r.name : "?"); }
+/* 自動作成で消さず、その日コースに入れない区分（研修・応援・S待機・添乗） */
+function isPreservedRoute(r){ return isDutyRoute(r) || isTenjoRoute(r); }
+function preservedAssignmentOf(empId, date){
+  const a = assignmentOf(empId, date);
+  return (a && isPreservedRoute(routeById(a.route_id))) ? a : null;
+}
+function isSpecialRoute(r){ return isFreeRoute(r) || isTenjoRoute(r) || isDutyRoute(r); }
 const QUAL_DEFS = [
   { key: "lift", label: "リフト" },
   { key: "unkan", label: "運行管理者" },
@@ -1710,6 +1736,7 @@ function renderRouteAxis(){
   let html = '<div class="tbl-wrap"><table class="roster"><thead><tr><th class="name-col">路線</th>' + dayHeadCells(dates) + "</tr></thead><tbody>";
   const hasDec = dates.some((d) => parseDateStr(d).m === 12);
   state.routes.forEach((r) => {
+    if (isDutyRoute(r)) return; // 研修・応援・S待機は下で区分ごとに1行にまとめる
     if (isSpecialRoute(r) && !hasDec && !dates.some((d) => assignmentAt(d, r.id))) return; // フリー・フリー2は12月だけ表示。添乗は配置のある期間だけ表示
     html += '<tr><td class="name-col">' + esc(r.name) + '<span class="tm" style="display:block;font-size:10px;color:var(--muted);">' + shortTime(r.end_min) + "〜" + shortTime(r.end_max) + "</span></td>";
     dates.forEach((d) => {
@@ -1725,6 +1752,23 @@ function renderRouteAxis(){
     });
     html += "</tr>";
   });
+  // 研修・応援・S待機: 配置のある期間だけ、区分ごとに1行（同日に複数人なら名前を並べる）
+  DUTY_CATEGORIES.forEach((cat) => {
+    const slotIds = state.routes.filter((r) => dutyCategoryOf(r) === cat).map((r) => r.id);
+    const inPeriod = state.allAssignments.some((a) => slotIds.indexOf(a.route_id) >= 0 && dates.indexOf(a.date) >= 0);
+    if (!inPeriod) return;
+    html += '<tr><td class="name-col">' + esc(cat) + '<span class="tm" style="display:block;font-size:10px;color:var(--muted);">19:00</span></td>';
+    dates.forEach((d) => {
+      const asgs = state.allAssignments.filter((a) => a.date === d && slotIds.indexOf(a.route_id) >= 0)
+        .sort((a, b) => a.route_id - b.route_id);
+      if (!asgs.length){ html += '<td class="ncell">―</td>'; return; }
+      html += '<td class="cell">' + asgs.map((a) => {
+        const e = empById(a.employee_id);
+        return '<span class="duty-name" data-emp="' + a.employee_id + '" data-date="' + d + '">' + esc(e ? e.name : "?") + "</span>";
+      }).join("") + "</td>";
+    });
+    html += "</tr>";
+  });
   html += "</tbody></table></div>";
   $("rosterArea").innerHTML = html;
   bindRosterCells();
@@ -1735,7 +1779,11 @@ function bindRosterCells(){
   });
   if (!state.user || !state.user.is_admin) return;
   document.querySelectorAll("#rosterArea td.cell").forEach((td) => {
+    if (!td.dataset.emp) return; // 路線軸の研修・応援・S待機まとめセルは名前ごとに開く
     td.addEventListener("click", () => openCellEditor(Number(td.dataset.emp), td.dataset.date));
+  });
+  document.querySelectorAll("#rosterArea .duty-name").forEach((sp) => {
+    sp.addEventListener("click", (ev) => { ev.stopPropagation(); openCellEditor(Number(sp.dataset.emp), sp.dataset.date); });
   });
   document.querySelectorAll("#rosterArea th.day-head").forEach((th) => {
     th.style.cursor = "pointer";
@@ -1749,12 +1797,17 @@ function openPersonCourseCounts(empId){
   const ps = state.periodStart;
   const dates = periodDates(ps);
   const asgs = state.allAssignments.filter((a) => a.employee_id === empId && a.period_start === ps);
-  const counts = {};
-  asgs.forEach((a) => { counts[a.route_id] = (counts[a.route_id] || 0) + 1; });
+  const counts = {}; // 区分名で合算（研修2等のスロットを分けない）
+  asgs.forEach((a) => {
+    const nm = routeBaseName(routeById(a.route_id));
+    counts[nm] = (counts[nm] || 0) + 1;
+  });
   const lines = [];
   state.routes.forEach((r) => {
-    if (counts[r.id]) lines.push(r.name + "：" + counts[r.id] + "回");
+    const nm = routeBaseName(r);
+    if (counts[nm] && lines.indexOf(nm) < 0) lines.push(nm);
   });
+  for (let i = 0; i < lines.length; i++) lines[i] = lines[i] + "：" + counts[lines[i]] + "回";
   const offs = state.allOffs.filter((o) => o.employee_id === empId && periodStartOf(o.date) === ps);
   const kibou = offs.filter((o) => o.kind === "kibou").length;
   const nenkyu = offs.filter((o) => o.kind === "nenkyu").length;
@@ -2090,44 +2143,60 @@ function openCellEditor(empId, date){
   if (!e) return;
   const asg = assignmentOf(empId, date);
   const off = offAt(empId, date);
-  editing = { empId: empId, date: date, selType: null, routeId: null };
-  if (asg){ editing.selType = "route"; editing.routeId = asg.route_id; }
+  editing = { empId: empId, date: date, selType: null, routeId: null, duty: null };
+  if (asg && isDutyRoute(routeById(asg.route_id))){
+    editing.selType = "duty"; editing.duty = dutyCategoryOf(routeById(asg.route_id)); editing.routeId = asg.route_id;
+  }
+  else if (asg){ editing.selType = "route"; editing.routeId = asg.route_id; }
   else if (off){ editing.selType = off.kind; }
   else { editing.selType = "koukyu"; }
   const p = parseDateStr(date);
   let opts = "";
   state.routes.forEach((r) => {
+    if (isDutyRoute(r)) return; // 研修・応援・S待機は下で区分ごとに1つずつ出す
     if (isSpecialRoute(r) && parseDateStr(date).m !== 12 && !assignmentAt(date, r.id)) return; // フリー・フリー2は12月だけ表示。添乗は配置のある日だけ表示
     if (!isSpecialRoute(r) && !effectiveRoutes(date).some((x) => x.id === r.id) && !(asg && asg.route_id === r.id)) return;
-    const ok = canDriveMode(empId, r.id, date);
+    const ok = isSpecialRoute(r) || canDriveMode(empId, r.id, date); // 特殊区分に担当外警告は出さない
     opts += '<button class="opt" data-route="' + r.id + '">' + esc(routeDisplayName(r, date)) + (ok ? "" : ' <span class="w">⚠担当外</span>') + "</button>";
+  });
+  // 研修・応援・S待機は月を問わず常に出す（担当外警告なし）
+  DUTY_CATEGORIES.forEach((cat) => {
+    opts += '<button class="opt" data-duty="' + esc(cat) + '">' + esc(cat) + "</button>";
   });
   opts += '<button class="opt" data-off="koukyu">公休</button>';
   opts += '<button class="opt" data-off="kibou">希望休</button>';
   opts += '<button class="opt" data-off="nenkyu">年休</button>';
   opts += '<button class="opt" data-off="blank">無し（空白）</button>';
   openModal(
-    "<h3>" + esc(displayName(e)) + "　" + p.m + "/" + p.d + "（" + weekdayJa(date) + "）</h3>"
+    '<div class="ce-scroll">'
+    + "<h3>" + esc(displayName(e)) + "　" + p.m + "/" + p.d + "（" + weekdayJa(date) + "）</h3>"
     + '<p class="note">現在：' + esc(currentStateText(empId, date)) + "</p>"
     + '<div class="opt-grid">' + opts + "</div>"
+    + "</div>"
+    + '<div class="ce-foot">'
     + '<div class="row" id="ceTimeRow"><span>退勤時刻</span><input type="time" id="ceTime"><span class="note">変えると「手動」になります</span></div>'
     + '<button class="primary" id="ceSave">保存する</button>'
     + '<button class="ghost" id="ceCancel" style="margin-top:8px;">キャンセル</button>'
+    + "</div>",
+    "cell-editor"
   );
   const timeInput = $("ceTime");
   function refreshSel(){
     document.querySelectorAll("#modalRoot .opt").forEach((b) => {
       const on = (b.dataset.route && editing.selType === "route" && Number(b.dataset.route) === editing.routeId)
+        || (b.dataset.duty && editing.selType === "duty" && b.dataset.duty === editing.duty)
         || (b.dataset.off && editing.selType === b.dataset.off);
       b.classList.toggle("sel", !!on);
     });
-    $("ceTimeRow").style.display = editing.selType === "route" ? "flex" : "none";
-    if (editing.selType === "route"){
+    $("ceTimeRow").style.display = (editing.selType === "route" || editing.selType === "duty") ? "flex" : "none";
+    if (editing.selType === "route" || editing.selType === "duty"){
       const r = routeById(editing.routeId);
       const mine = assignmentOf(empId, date);
       if (!timeInput.dataset.touched){
-        timeInput.value = (mine && mine.route_id === editing.routeId && mine.end_time)
-          ? shortTime(mine.end_time) : (r ? shortTime(r.end_max) : "");
+        const sameDuty = editing.selType === "duty" && mine && dutyCategoryOf(routeById(mine.route_id)) === editing.duty;
+        timeInput.value = (mine && (mine.route_id === editing.routeId || sameDuty) && mine.end_time)
+          ? shortTime(mine.end_time)
+          : (editing.selType === "duty" ? "19:00" : (r ? shortTime(r.end_max) : ""));
       }
     }
   }
@@ -2135,8 +2204,9 @@ function openCellEditor(empId, date){
   document.querySelectorAll("#modalRoot .opt").forEach((b) => {
     b.addEventListener("click", () => {
       delete timeInput.dataset.touched;
-      if (b.dataset.route){ editing.selType = "route"; editing.routeId = Number(b.dataset.route); }
-      else { editing.selType = b.dataset.off; editing.routeId = null; }
+      if (b.dataset.route){ editing.selType = "route"; editing.routeId = Number(b.dataset.route); editing.duty = null; }
+      else if (b.dataset.duty){ editing.selType = "duty"; editing.duty = b.dataset.duty; editing.routeId = null; }
+      else { editing.selType = b.dataset.off; editing.routeId = null; editing.duty = null; }
       refreshSel();
     });
   });
@@ -2242,6 +2312,21 @@ async function saveCellEdit(){
     } else if (editing.selType === "kibou" || editing.selType === "nenkyu" || editing.selType === "blank"){
       await deleteAssignmentRow(assignmentOf(empId, date));
       await upsertOff(empId, date, editing.selType);
+    } else if (editing.selType === "duty"){
+      // 研修・応援・S待機: 同じ日に複数人入れる。空いているスロットを使うだけで、
+      // 他者を公休にしたり入れ替えダイアログを出したりしない
+      const cat = editing.duty;
+      const timeVal = $("ceTime").value || "19:00";
+      const manual = timeVal !== "19:00";
+      const mine = assignmentOf(empId, date);
+      const slots = state.routes.filter((r) => dutyCategoryOf(r) === cat).sort((a, b) => a.id - b.id);
+      let slot = null;
+      if (mine && dutyCategoryOf(routeById(mine.route_id)) === cat) slot = routeById(mine.route_id);
+      else slot = slots.find((r) => !assignmentAt(date, r.id)) || null;
+      if (!slot) throw new Error(cat + "の枠がこの日は一杯です");
+      if (mine && mine.route_id !== slot.id) await deleteAssignmentRow(mine);
+      await upsertAssignment(empId, date, slot.id, timeVal, manual);
+      await deleteOffRow(offAt(empId, date));
     } else if (editing.selType === "route"){
       const routeId = editing.routeId;
       const route = routeById(routeId);
@@ -2479,11 +2564,16 @@ async function saveDraft(){
 }
 
 /* ---- 自動作成 ---- */
-function applyEndTimeRules(rows, ps){
+function applyEndTimeRules(rows, ps, preservedRows){
   const byEmp = {};
   rows.forEach((r) => { (byEmp[r.employee_id] = byEmp[r.employee_id] || []).push(r); });
+  const preservedMin = {};
+  (preservedRows || []).forEach((r) => {
+    preservedMin[r.employee_id] = (preservedMin[r.employee_id] || 0) + workMinutes(r.end_time);
+  });
   function totalOf(empId){
-    return (byEmp[empId] || []).reduce((s, r) => s + workMinutes(r.end_time), 0);
+    // 研修・応援・S待機・添乗の時間も単月合計に数える（ただしその退勤時刻自体は早めない）
+    return (byEmp[empId] || []).reduce((s, r) => s + workMinutes(r.end_time), 0) + (preservedMin[empId] || 0);
   }
   // 牟岐西（4）・牟岐東（5）：毎日どちらか一方の担当者を 18:00（end_min）に固定。
   // その時点の単月合計が大きい方を優先する。
@@ -2635,7 +2725,7 @@ function buildOffCheckReport(ps){
   });
   const routes = state.routes.filter((r) => !isSpecialRoute(r));
   dates.forEach((d) => {
-    const avail = regulars.filter((e) => !offAt(e.id, d));
+    const avail = regulars.filter((e) => !offAt(e.id, d) && !preservedAssignmentOf(e.id, d)); // 研修・応援・S待機・添乗の日はコースに入れない
     routes.forEach((r) => {
       if (!avail.some((e) => canDrive(e.id, r.id)))
         warnings.push(fmt(d) + "：" + r.name + " を担当できる正社員が全員休みです（応援が必要です）");
@@ -2686,9 +2776,22 @@ async function runAutoCreate(){
        「最大4連勤」の厳格モードで生成し、5連勤ゼロの解を探す。どうしても見つから
        ない場合のみ、5連勤を許すモードの解で最小限の5連勤に妥協する。 */
     const mondays = dates.map((d) => mondayOf(d));
+    /* 事前に入れた研修・応援・S待機・添乗は自動作成で消さず、その人はその日コースに入れない。
+       出勤として公休数・週5日・連勤にも数える */
+    const preservedRows = state.allAssignments
+      .filter((a) => a.period_start === ps && isPreservedRoute(routeById(a.route_id)))
+      .map((a) => ({
+        period_start: ps, date: a.date, route_id: a.route_id, employee_id: a.employee_id,
+        end_time: a.end_time, end_time_manual: !!a.end_time_manual,
+      }));
+    const preservedSet = new Set(preservedRows.map((a) => a.employee_id + "|" + a.date));
+    const preservedByDate = {};
+    preservedRows.forEach((a) => { (preservedByDate[a.date] = preservedByDate[a.date] || []).push(a); });
+    const preservedCount = {};
+    preservedRows.forEach((a) => { preservedCount[a.employee_id] = (preservedCount[a.employee_id] || 0) + 1; });
     const eligByDate = dates.map((d) => effectiveRoutes(d).map((r) => ({
       route: r,
-      emps: regulars.filter((e) => canDriveMode(e.id, r.id, d) && !offSet.has(e.id + "|" + d)),
+      emps: regulars.filter((e) => canDriveMode(e.id, r.id, d) && !offSet.has(e.id + "|" + d) && !preservedSet.has(e.id + "|" + d)),
     })));
     const liftFlag = {}, unkanFlag = {}, seibiFlag = {};
     regulars.forEach((e) => {
@@ -2735,15 +2838,31 @@ async function runAutoCreate(){
       const jitter = {};
       regulars.forEach((e) => { jitter[e.id] = seed === 0 ? 0 : rand() * mode.jitter; });
       const wc = Object.assign({}, baseWeekCounts);
+      preservedRows.forEach((a) => {
+        const k = a.employee_id + "|" + mondayOf(a.date);
+        wc[k] = (wc[k] || 0) + 1; // 週5日の数え方でも出勤として数える
+      });
       const cnt = {};
       const streak = {};
-      regulars.forEach((e) => { cnt[e.id] = 0; streak[e.id] = initStreak[e.id] || 0; });
+      regulars.forEach((e) => { cnt[e.id] = preservedCount[e.id] || 0; streak[e.id] = initStreak[e.id] || 0; });
       const out = [];
       let holes = 0, liftMiss = 0, mgrMiss = 0, streak5 = 0, streak4 = 0;
       dates.forEach((d, di) => {
         const usedToday = new Set();
         const wk = mondays[di];
         let liftCovered = false, unkanCovered = false, seibiCovered = false;
+        (preservedByDate[d] || []).forEach((a) => {
+          if (!regulars.some((e) => e.id === a.employee_id)) return;
+          usedToday.add(a.employee_id);
+          const stNow = streak[a.employee_id] + 1; // 連勤の数え方でも出勤
+          if (stNow === 5) streak5++;
+          else if (stNow === 4) streak4++;
+          // S待機は営業所待機なので管理者プールに数える。研修・応援・添乗は数えない。リフト対象にも数えない
+          if (dutyCategoryOf(routeById(a.route_id)) === "S待機"){
+            if (unkanFlag[a.employee_id]) unkanCovered = true;
+            if (seibiFlag[a.employee_id]) seibiCovered = true;
+          }
+        });
         const avail = (e) => !usedToday.has(e.id)
           && (wc[e.id + "|" + wk] || 0) < 5
           && streak[e.id] < maxStreak
@@ -2821,11 +2940,12 @@ async function runAutoCreate(){
     }
     const rows = best.rows;
     regulars.forEach((e) => { counts[e.id] = best.counts[e.id] || 0; });
-    applyEndTimeRules(rows, ps);
+    applyEndTimeRules(rows, ps, preservedRows);
     const { error: delErr } = await sb.from("assignments").delete().eq("period_start", ps);
     if (delErr) throw delErr;
-    if (rows.length){
-      const { error: insErr } = await sb.from("assignments").insert(rows);
+    const insertRows = rows.concat(preservedRows); // 研修・応援・S待機・添乗はそのまま戻す
+    if (insertRows.length){
+      const { error: insErr } = await sb.from("assignments").insert(insertRows);
       if (insErr) throw insErr;
     }
     clearUndo(); // 自動作成で表全体が変わるため、手動変更の取り消し履歴は破棄する
@@ -2947,7 +3067,12 @@ function openCheck(){
     });
     const dayLabel = p.m + "/" + p.d + "（" + weekdayJa(d) + "）";
     const onDuty = new Set();
-    state.allAssignments.forEach((a) => { if (a.date === d) onDuty.add(a.employee_id); });
+    state.allAssignments.forEach((a) => {
+      if (a.date !== d) return;
+      const cat = dutyCategoryOf(routeById(a.route_id));
+      if (cat === "研修" || cat === "応援") return; // 営業所にいない前提で管理者に数えない（S待機は数える）
+      onDuty.add(a.employee_id);
+    });
     const liftOk = LIFT_TARGET_ROUTES.some((rid) => {
       const a = assignmentAt(d, rid);
       return a && isLiftHolder(a.employee_id);
@@ -3121,7 +3246,7 @@ function downloadCsv(){
       else if (asg){
         const r = routeById(asg.route_id);
         const et = asg.end_time ? shortTime(asg.end_time) : (r ? shortTime(r.end_max) : "");
-        cells.push((r ? r.name : "?") + (et ? " " + et : ""));
+        cells.push(routeBaseName(r) + (et ? " " + et : ""));
       } else cells.push("○");
     });
     lines.push(cells.map(q).join(","));
@@ -4765,7 +4890,7 @@ async function updateMyTileSub(){
       label = off.data[0].kind === "nenkyu" ? "今日は年休" : (off.data[0].kind === "blank" ? "今日は空白（無し）" : "今日は希望休");
     } else if (asg.data && asg.data.length){
       const r = state.routes.find((x) => x.id === asg.data[0].route_id);
-      label = "今日は" + (r ? r.name : "");
+      label = "今日は" + (r ? routeBaseName(r) : "");
     }
     el.textContent = "自分の勤務だけのカレンダー　" + label;
     myTileCacheKey = key;
@@ -4790,7 +4915,7 @@ function renderMyRoster(){
   $("myMonthLabel").textContent = sp.m + "月" + sp.d + "日〜" + ep.m + "月" + ep.d + "日";
   const offset = new Date(sp.y, sp.m - 1, sp.d).getDay(); // 日曜始まり
   const today = dateToStr(new Date());
-  const routeName = (id) => { const r = state.routes.find((x) => x.id === id); return r ? r.name : ""; };
+  const routeName = (id) => { const r = state.routes.find((x) => x.id === id); return r ? routeBaseName(r) : ""; };
   let work = 0, kibou = 0, nenkyu = 0, blank = 0;
   const courseCounts = {};
   let html = "";
@@ -4806,7 +4931,7 @@ function renderMyRoster(){
     if (off && off.kind === "kibou"){ kibou++; inner = '<div class="mc kibou">◎ 希望休</div>'; }
     else if (off && off.kind === "nenkyu"){ nenkyu++; inner = '<div class="mc nenkyu">年休</div>'; }
     else if (off && off.kind === "blank"){ blank++; inner = '<div class="mc"></div>'; }
-    else if (asg){ work++; courseCounts[asg.route_id] = (courseCounts[asg.route_id] || 0) + 1; inner = '<div class="mc">' + esc(routeName(asg.route_id)) + "</div>"; }
+    else if (asg){ work++; const nm = routeName(asg.route_id); courseCounts[nm] = (courseCounts[nm] || 0) + 1; inner = '<div class="mc">' + esc(nm) + "</div>"; }
     else inner = '<div class="mc koukyu">○ 公休</div>';
     html += '<div class="my-cell' + (ds === today ? " today" : "") + '"><div class="md ' + dcls + '">' + dlabel + "</div>" + inner + "</div>";
   });
@@ -4814,7 +4939,7 @@ function renderMyRoster(){
   const koukyu = dates.length - work - kibou - nenkyu - blank;
   const courseLine = Object.keys(courseCounts)
     .sort((a, b) => courseCounts[b] - courseCounts[a])
-    .map((id) => esc(routeName(Number(id))) + " " + courseCounts[id] + "回")
+    .map((nm) => esc(nm) + " " + courseCounts[nm] + "回")
     .join(" ／ ");
   $("mySum").innerHTML = sp.m + "/" + sp.d + "〜" + ep.m + "/" + ep.d + "　出勤 " + work + "日 ／ 公休 " + koukyu + "日 ／ 希望休 " + kibou + "日 ／ 年休 " + nenkyu + "日"
     + (courseLine ? '<div style="margin-top:6px; font-size:13px; color:var(--muted); font-weight:600;">' + courseLine + "</div>" : "");
