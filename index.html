@@ -237,6 +237,20 @@
     #scrHome .corner-illust{width:118px; height:118px;}
     .quote-bubble{right:126px;}
   }
+
+  /* ホーム小型化＋ルートナビ（2027-01-01） */
+  #scrHome .tile{height:64px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; gap:8px; padding:0 8px;}
+  #scrHome .tile .ic{width:30px; height:30px; margin:0; flex:none;}
+  #scrHome .tile .ic svg{width:16px; height:16px;}
+  #scrHome .tile .sub{display:none;}
+  #asareiCard{height:64px; box-sizing:border-box; display:flex; align-items:center; gap:8px; padding:0 12px; overflow:hidden;}
+  #asareiCard .wx-head{display:flex; align-items:center; gap:6px; flex:none;}
+  #asareiBody{margin-left:auto; text-align:right;}
+  #naviCard{margin-top:8px; border:2px solid var(--gold); border-radius:14px; background:var(--panel); height:64px; box-sizing:border-box; display:flex; align-items:center; gap:8px; padding:0 10px;}
+  #naviCard .nv-title{font-weight:900; white-space:nowrap;}
+  #naviAddr{flex:1; min-width:0; box-sizing:border-box; padding:10px; font-size:15px; border:1px solid var(--line); border-radius:10px; background:var(--bg,#10131c); color:var(--text);}
+  #naviPhotoBtn{padding:10px 12px; border-radius:10px; border:1px solid var(--gold); background:var(--panel); color:var(--gold); font-weight:800; cursor:pointer;}
+  #naviGo{padding:10px 14px; border-radius:10px; border:0; background:var(--gold); color:#141414; font-weight:900; white-space:nowrap; cursor:pointer;}
   /* 荷主年末年始カレンダー（期間限定） */
   .shipper-bar{width:100%; text-align:left; border:2px solid #e0654f; border-radius:12px; padding:10px 14px; margin-top:10px; background:#3a1d16; color:var(--text); cursor:pointer;}
   .shipper-bar .sb-title{font-weight:800; color:#ffb3a3; font-size:15px;}
@@ -833,8 +847,15 @@
     </button>
     <div id="wxAlert" class="hidden"></div>
     <div id="asareiCard" class="wx-card" style="cursor:pointer;">
-      <div class="wx-head"><span class="wx-title">📣 朝礼当番</span><span class="note" id="asareiDate"></span><span class="note" style="margin-left:auto;">タップで当番表</span></div>
+      <div class="wx-head"><span class="wx-title">📣 朝礼当番</span><span class="note" id="asareiDate"></span></div>
       <div id="asareiBody"></div>
+    </div>
+    <div id="naviCard">
+      <span class="nv-title">🧭 ルートナビ</span>
+      <input id="naviAddr" type="text" placeholder="住所を入力" autocomplete="off">
+      <button id="naviPhotoBtn" type="button" title="写真から住所を読む">📷</button>
+      <button id="naviGo" type="button">開始</button>
+      <input id="naviPhoto" type="file" accept="image/*" class="hidden">
     </div>
     <div id="adminEntry" class="hidden" style="margin-top:10px;">
       <button class="tile" data-goto="members" style="width:100%;"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>メンバー管理<span class="sub">管理者の設定</span></button>
@@ -5746,6 +5767,48 @@ function openAsareiPerson(name){
     + '<p class="note" style="margin:10px 0 0; text-align:center;">背景をタップしても閉じます</p></div>';
   openModal(html, "asarei-modal");
 }
+
+/* ---- ルートナビ（住所・写真は保存せず、その時限り） ---- */
+function naviStart(){
+  const inp = $("naviAddr"); if (!inp) return;
+  const a = inp.value.trim();
+  if (!a){ alert("住所を入力してください"); return; }
+  inp.value = "";
+  location.href = "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(a) + "&travelmode=driving";
+}
+async function naviReadPhoto(file){
+  const inp = $("naviAddr"), btn = $("naviPhotoBtn");
+  if (!inp || !file) return;
+  btn.disabled = true; btn.textContent = "…";
+  try {
+    if (!window.Tesseract){
+      await new Promise((res, rej) => {
+        const sc = document.createElement("script");
+        sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+        sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
+      });
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const r = await Tesseract.recognize(url, "jpn");
+      const lines = (r.data.text || "").split(/\n/).map((x) => x.replace(/\s+/g, "").trim()).filter(Boolean);
+      const cand = lines.filter((x) => /(県|市|町|村|番地|丁目|〒)/.test(x));
+      inp.value = cand.length ? cand.join("") : (lines[0] || "");
+      if (!inp.value) alert("住所を読み取れませんでした。手で入力してください。");
+      else inp.focus();
+    } finally { URL.revokeObjectURL(url); }
+  } catch (e) {
+    alert("写真の読み取りに失敗しました。手で入力してください。");
+  } finally { btn.disabled = false; btn.textContent = "📷"; }
+}
+(function bindNavi(){
+  const go = $("naviGo"), pb = $("naviPhotoBtn"), ph = $("naviPhoto"), inp = $("naviAddr");
+  if (!go) return;
+  go.addEventListener("click", naviStart);
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") naviStart(); });
+  pb.addEventListener("click", () => ph.click());
+  ph.addEventListener("change", () => { const f = ph.files[0]; ph.value = ""; if (f) naviReadPhoto(f); });
+})();
 function renderAsarei(){
   const card = $("asareiCard"); if (!card) return;
   const now = new Date();
@@ -5756,9 +5819,9 @@ function renderAsarei(){
   const today = asareiNameOn(todayKey), tomorrow = asareiNameOn(asareiKey(tom));
   let html;
   if (today){
-    html = '<div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;"><span style="font-size:13px; color:var(--muted);">今日</span>' + asareiNameHtml(today, "font-size:26px; font-weight:800; line-height:1.2;")
+    html = '<div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;"><span style="font-size:13px; color:var(--muted);">今日</span>' + asareiNameHtml(today, "font-size:18px; font-weight:800; line-height:1.2;")
       + (tomorrow ? '<span style="margin-left:auto; font-size:13px; color:var(--muted); white-space:nowrap;">明日 ' + asareiLabel(tom) + ' ' + asareiNameHtml(tomorrow, "color:var(--text); font-size:15px; font-weight:700;") + '</span>' : '')
-      + '</div><div class="note" style="margin-top:4px;">名前をタップすると回数が分かります</div>';
+      + '</div>';
   } else if (period && todayKey < period.from){
     html = '<div style="font-size:15px; font-weight:700;">当番表は' + asareiMd(period.from) + 'からです</div>';
   } else if (period && todayKey > period.to){
