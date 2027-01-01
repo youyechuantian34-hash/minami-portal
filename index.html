@@ -3509,7 +3509,7 @@ function renderRoomTabs(){
   const isShift = chatState.kind === "chat" && chatState.room === "shift";
   $("calBtnRow").classList.toggle("hidden", !isShift);
   $("shiftViewTabs").classList.toggle("hidden", !isShift);
-  $("shiftNotice").classList.toggle("hidden", !isShift);
+  $("shiftNotice").classList.toggle("hidden", !isShift || dateToStr(new Date()) > KIBOU_DEADLINE);
   if (isShift) updateKibouCountdown();
   const ho = chatState.kind === "notice" && isHandoverRoom(chatState.room);
   const hoRoute = ho ? handoverRouteOf(chatState.room) : null;
