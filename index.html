@@ -6240,7 +6240,7 @@ async function finalizeRoster(){
   const f = (s) => { const p = parseDateStr(s); return p.m + "月" + p.d + "日"; };
   const label = f(dates[0]) + "〜" + f(dates[dates.length - 1]);
   const key = await showChoiceDialog(
-    "表示中の勤務表（" + label + "）を確定して、メンバー全員に通知しますか？",
+    "表示中の勤務表（" + label + "）を確定して、管理者のみに通知しますか？",
     [{ key: "ok", label: "確定して通知する", cls: "primary" }, { key: "cancel", label: "やめる" }]
   );
   if (key !== "ok") return;
@@ -6251,12 +6251,13 @@ async function finalizeRoster(){
       body: JSON.stringify({
         room: "roster", authorId: state.user.id, authorName: state.user.name,
         body: "新しい勤務表が確定しました（" + label + "）。勤務表を確認してください。",
+        adminOnly: true,
       }),
     });
     const j = await res.json().catch(() => ({}));
     opLog("勤務表を確定（" + label + "）");
     await showChoiceDialog(
-      "勤務表の確定を通知しました（" + (j.sent != null ? j.sent : 0) + "台のスマホに送信）。",
+      "勤務表の確定を管理者に通知しました（" + (j.sent != null ? j.sent : 0) + "台のスマホに送信）。",
       [{ key: "ok", label: "OK", cls: "primary" }]
     );
   } catch (e) {
