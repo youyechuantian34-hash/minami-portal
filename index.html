@@ -6239,11 +6239,6 @@ async function finalizeRoster(){
   if (!dates.length) return;
   const f = (s) => { const p = parseDateStr(s); return p.m + "月" + p.d + "日"; };
   const label = f(dates[0]) + "〜" + f(dates[dates.length - 1]);
-  const key = await showChoiceDialog(
-    "表示中の勤務表（" + label + "）を確定して、管理者のみに通知しますか？",
-    [{ key: "ok", label: "確定して通知する", cls: "primary" }, { key: "cancel", label: "やめる" }]
-  );
-  if (key !== "ok") return;
   try {
     const res = await fetch("/api/notify", {
       method: "POST",
