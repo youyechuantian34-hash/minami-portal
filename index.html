@@ -251,6 +251,21 @@
   #naviAddr{flex:1; min-width:0; box-sizing:border-box; padding:10px; font-size:15px; border:1px solid var(--line); border-radius:10px; background:var(--bg,#10131c); color:var(--text);}
   #naviPhotoBtn{padding:10px 12px; border-radius:10px; border:1px solid var(--gold); background:var(--panel); color:var(--gold); font-weight:800; cursor:pointer;}
   #naviGo{padding:10px 14px; border-radius:10px; border:0; background:var(--gold); color:#141414; font-weight:900; white-space:nowrap; cursor:pointer;}
+
+  /* ホーム1画面に収める（ルートナビ追加後 2027-01-01） */
+  #scrHome .tile{height:56px;}
+  #asareiCard{height:56px;}
+  #naviCard{height:56px;}
+  #scrHome .hero{padding:6px 12px; margin-bottom:8px;}
+  #scrHome .hero-cat{width:40px; height:40px;}
+  #scrHome .corner-illust{width:132px; height:132px;}
+  .quote-bubble{right:140px; bottom:48px;}
+  #scrHome > .pawpath{min-height:8px;}
+  @media (max-height:760px){
+    #scrHome .corner-illust{width:104px; height:104px;}
+    .quote-bubble{right:112px; bottom:40px;}
+    #scrHome .tile,#asareiCard,#naviCard{height:50px;}
+  }
   /* 荷主年末年始カレンダー（期間限定） */
   .shipper-bar{width:100%; text-align:left; border:2px solid #e0654f; border-radius:12px; padding:10px 14px; margin-top:10px; background:#3a1d16; color:var(--text); cursor:pointer;}
   .shipper-bar .sb-title{font-weight:800; color:#ffb3a3; font-size:15px;}
